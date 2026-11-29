@@ -8,6 +8,41 @@ All notable changes to Lumovi are documented here. The format follows
 
 Entries wait in [`changelog.d/`](changelog.d), a file each, until a release gathers them here (`npm run changelog` prints them).
 
+## [1.24.2] - 2026-11-29
+
+1.24.2 has two security fixes, under Security below. More reviews of a change hide Secrets'
+values, and it fixes quitting while a Helm install or upgrade is still being checked, where What a
+plugin may do opens the Plugins page, and the Assistants page's words. It's built with
+Lumovi-plugins 1.7.0, as 1.24.1 was (bundle digest
+`sha256:95a50b6cb434269bc38c11c42d0db1e710d3cb40acff9a70130b0b917880ed55`).
+
+### Changed
+
+- **More reviews of a change hide Secrets' values**: the metrics stack's "What it makes", and the
+  manifest an AI assistant gave with a change it asks for, show each Secret's values masked until
+  Reveal values, as an install's, upgrade's and rollback's reviews do.
+
+### Fixed
+
+- **Installing or upgrading with Helm**: quitting while Lumovi is still checking the change, before
+  helm itself runs, now asks first, as it does once helm runs. A chart on this computer says what
+  it's still missing as soon as it's read again after Download dependencies, without waiting for
+  helm lint, and a failed download's message goes as soon as another starts.
+- **What a plugin may do, from its page**: the Plugins page opened scrolled down to the plugin's
+  row, its intro and filters out of view. It now opens at its top, its search set to the plugin
+  and its row open. And a plugin's own page no longer leaves room to scroll the page around it.
+- **The Assistants page's words**: it said Lumovi is an MCP server. It now says Lumovi has a
+  built-in MCP server, which any AI assistant or agent that speaks MCP can use.
+
+### Security
+
+- **Secrets' values are masked in more shapes of manifest.** Wherever Lumovi masks a manifest's
+  Secrets (a Helm release's Manifest tab and History, a rollback's, install's or upgrade's review),
+  it reads each document as Helm and Kubernetes do, and a document it can't read plainly is hidden
+  whole, saying so, until Reveal values.
+- **An approval of an assistant's change to a Secret shows a changed value**: a value the change
+  changes is a changed line, with neither value.
+
 ## [1.24.1] - 2026-11-28
 
 1.24.1 fixes the Managed by column with every namespace in view: a manager's kind the person can't
@@ -1687,7 +1722,8 @@ The first version of Lumovi, the Kubernetes dashboard that was called KubeStacks
   window's page crashes. The window remembers its size and position, and page transitions
   respect reduced motion.
 
-[Unreleased]: https://github.com/Lumovi/Lumovi/compare/v1.24.1...HEAD
+[Unreleased]: https://github.com/Lumovi/Lumovi/compare/v1.24.2...HEAD
+[1.24.2]: https://github.com/Lumovi/Lumovi/compare/v1.24.1...v1.24.2
 [1.24.1]: https://github.com/Lumovi/Lumovi/compare/v1.24.0...v1.24.1
 [1.24.0]: https://github.com/Lumovi/Lumovi/compare/v1.23.2...v1.24.0
 [1.23.2]: https://github.com/Lumovi/Lumovi/compare/v1.23.1...v1.23.2
