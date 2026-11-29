@@ -14,7 +14,14 @@ import { menuContent, menuItem } from '../shell/menu-styles'
 const SHOWN_GROUPS = 4
 
 /** Who is signed in to a Lumovi server, and signing out. */
-export function AccountMenu({ session }: { session: Session }) {
+export function AccountMenu({
+  session,
+  side = 'top',
+}: {
+  session: Session
+  /** Footer opens upward; a top bar opens downward. */
+  side?: 'top' | 'bottom'
+}) {
   const { user, auth, signOutUrl } = session
   const [leaving, setLeaving] = useState(false)
   const initials = user.name.replace(/@.*/, '').slice(0, 2).toUpperCase()
@@ -47,7 +54,7 @@ export function AccountMenu({ session }: { session: Session }) {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
-          side="top"
+          side={side}
           align="start"
           sideOffset={6}
           aria-label="Account"

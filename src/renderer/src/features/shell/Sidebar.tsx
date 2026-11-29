@@ -1,5 +1,4 @@
 import { useLayout } from '@renderer/lib/layout'
-import { useQuery } from '@tanstack/react-query'
 import { Command } from 'cmdk'
 import {
   Blocks,
@@ -13,14 +12,12 @@ import {
   List,
   Lock,
   Plug,
-  ScrollText,
-  Settings,
   Search,
   ShipWheel,
   Network,
 } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { NavLink, useLocation, useNavigate } from 'react-router'
+import { NavLink, useLocation } from 'react-router'
 import type { KubeContext } from '@shared/api'
 import { GO_KEYS } from '@shared/navigation'
 import {
@@ -29,11 +26,9 @@ import {
   type ResourceCategory,
   type ResourceDefinition,
 } from '@shared/resources'
-import { IconButton } from '@renderer/components/Button'
 import { MiddleTruncate } from '@renderer/components/MiddleTruncate'
 import { Picker } from '@renderer/components/Picker'
 import { PluginIcon, KIND_ICONS, kindIcon } from '@renderer/components/KindIcon'
-import { GithubMark } from '@renderer/components/GithubMark'
 import { StatusDot } from '@renderer/components/Status'
 import { Switch } from '@renderer/components/Switch'
 import { useServedPlugins, type ServedPlugin } from '@renderer/hooks/plugins'
@@ -66,16 +61,9 @@ import {
 } from '@renderer/lib/routes'
 import { useCluster } from '@renderer/state/cluster'
 import { usePrefs } from '@renderer/state/prefs'
-import { useSession, useSwitching } from '@renderer/state/session'
-import { AdminButton } from '../access/AdminButton'
-import { AccountMenu } from '../session/AccountMenu'
-import { REPO_URL } from '../welcome/WelcomePage'
+import { useSwitching } from '@renderer/state/session'
 import { menuItem } from './menu-styles'
 import { contextChip } from './NamespacePicker'
-import { Sponsor, useSponsorShown } from './Sponsor'
-import { AssistantsButton } from '../assistants/DesktopConnect'
-import { ServerAssistantsButton } from '../assistants/ServerConnect'
-import { ThemeMenu } from './ThemeMenu'
 import { AppMenuButton, HAS_MENU_BUTTON } from './AppMenu'
 
 export const CATEGORY_LABELS: Record<ResourceCategory, string> = {
@@ -165,16 +153,11 @@ function PluginItem({ served }: { served: ServedPlugin }) {
 
 export function Sidebar() {
   const { context } = useCluster()
-  const session = useSession()
   const plugins = useServedPlugins()
-  const version = useQuery({ queryKey: ['app-info'], queryFn: () => api.app.info() }).data?.version
-  const navigate = useNavigate()
-  const onSettings = useLocation().pathname.split('/')[3] === 'settings'
   const nav = useRef<HTMLElement>(null)
   const goesOn = useGoesOn(nav)
-  // Over the sponsor card, the nav fades out where it goes on, so the card's label doesn't read as
-  // one more of its sections.
-  const fades = useSponsorShown() && (goesOn.up || goesOn.down)
+  // Where the nav runs past an edge, it fades there so the last row doesn't read as cut off.
+  const fades = goesOn.up || goesOn.down
   return (
     <aside
       aria-label="Sidebar"
@@ -267,32 +250,6 @@ export function Sidebar() {
         ))}
         <CustomResources plugins={plugins} />
       </nav>
-      <Sponsor />
-      <div className="flex items-center gap-1 border-t border-line px-3 py-2 no-drag narrow:px-1 narrow:pb-[max(0.5rem,env(safe-area-inset-bottom))] touch:flex-wrap narrow:[&_button]:size-11 touch:[&_button]:size-11">
-        <ThemeMenu />
-        {api.assistants && <AssistantsButton assistants={api.assistants} />}
-        {api.serverAssistants && <ServerAssistantsButton assistants={api.serverAssistants} />}
-        <IconButton label="Audit log" onClick={() => void navigate('/audit')}>
-          <ScrollText />
-        </IconButton>
-        {/* (The desktop's Settings is ⌘, and its app menu too.) */}
-        <IconButton
-          label="Settings"
-          aria-current={onSettings ? 'page' : undefined}
-          className={cn(onSettings && 'bg-surface-3 text-ink-1')}
-          onClick={() => void navigate(`/cluster/${encodeURIComponent(context)}/settings`)}
-        >
-          <Settings />
-        </IconButton>
-        <AdminButton />
-        {session && <AccountMenu session={session} />}
-        <IconButton label="Lumovi on GitHub" onClick={() => api.app.openExternal(REPO_URL)}>
-          <GithubMark />
-        </IconButton>
-        <span className="ml-auto pr-1 text-2xs text-ink-3 tabular-nums">
-          {version && `v${version}`}
-        </span>
-      </div>
     </aside>
   )
 }

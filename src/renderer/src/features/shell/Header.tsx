@@ -40,7 +40,10 @@ import { cn } from '@renderer/lib/cn'
 import { useLayout, useShort, useTouch } from '@renderer/lib/layout'
 import { useClusterName } from '@renderer/hooks/settings'
 import { useCluster } from '@renderer/state/cluster'
+import { useSession } from '@renderer/state/session'
 import { useUi } from '@renderer/state/ui'
+import { AdminButton } from '../access/AdminButton'
+import { AccountMenu } from '../session/AccountMenu'
 import { ActivityButton } from '../activity/ActivityButton'
 import { ForwardsButton } from '../activity/ForwardsButton'
 import { copyLink, useLinksOffered } from '../links/copy'
@@ -149,6 +152,7 @@ function PageMore({
 
 export function Header() {
   const { context } = useCluster()
+  const session = useSession()
   const keys = useKeys()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -222,18 +226,26 @@ export function Header() {
           },
         ]
       : [],
-    // (Under a finger there are no keys to learn.)
-    touch
-      ? []
-      : [
-          {
-            key: 'shortcuts',
-            label: 'Keyboard shortcuts',
-            icon: Keyboard,
-            keys: '?',
-            run: () => setShortcuts(true),
-          },
-        ],
+    [
+      {
+        key: 'settings',
+        label: keys.label('Settings', 'settings'),
+        icon: Settings,
+        run: () => void navigate(`/cluster/${encodeURIComponent(context)}/settings`),
+      },
+      // (Under a finger there are no keys to learn.)
+      ...(touch
+        ? []
+        : [
+            {
+              key: 'shortcuts',
+              label: 'Keyboard shortcuts',
+              icon: Keyboard,
+              keys: '?',
+              run: () => setShortcuts(true),
+            },
+          ]),
+    ],
   ]
 
   const refresh = async () => {
@@ -301,6 +313,16 @@ export function Header() {
           )}
           <button
             type="button"
+            aria-label="Settings"
+            onClick={() => void navigate(`/cluster/${encodeURIComponent(context)}/settings`)}
+            className={barButton}
+          >
+            <Settings />
+          </button>
+          {session && <AccountMenu session={session} side="bottom" />}
+          <AdminButton />
+          <button
+            type="button"
             aria-label="Refresh"
             onClick={() => void refresh()}
             className={barButton}
@@ -361,6 +383,8 @@ export function Header() {
       <IconButton label={keys.label('Refresh', 'refresh')} onClick={() => void refresh()}>
         <RotateCw className={cn(refreshing && 'animate-spin [animation-duration:0.8s]')} />
       </IconButton>
+      {session && <AccountMenu session={session} side="bottom" />}
+      <AdminButton />
       <PageMore groups={moreGroups} />
     </header>
   )
