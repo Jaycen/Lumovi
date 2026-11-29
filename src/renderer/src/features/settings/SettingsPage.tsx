@@ -1,7 +1,7 @@
 import {
   ChevronRight,
   Clock,
-  Download,
+  Info,
   Keyboard,
   LayoutGrid,
   Lock,
@@ -10,6 +10,8 @@ import {
   Moon,
   Palette,
   Plus,
+  ScrollText,
+  Sparkles,
   SquareTerminal,
   Sun,
   type LucideIcon,
@@ -28,8 +30,14 @@ import {
   type Accent,
   type Preferences,
 } from '@shared/preferences'
+import { REPO_URL } from '@shared/app'
 import { Button } from '@renderer/components/Button'
+import { GithubMark } from '@renderer/components/GithubMark'
+import { Logo } from '@renderer/components/Logo'
 import { Switch } from '@renderer/components/Switch'
+import { useSession } from '@renderer/state/session'
+import { AuditPage } from '../audit/AuditPage'
+import { AssistantsPage } from '../assistants/AssistantsPage'
 import {
   useLocked,
   usePreferences,
@@ -53,7 +61,9 @@ const SECTION_NAMES: Record<Section, { label: string; icon: LucideIcon }> = {
   terminal: { label: 'Terminal', icon: SquareTerminal },
   namespaces: { label: 'Namespaces', icon: LayoutGrid },
   shortcuts: { label: 'Keyboard shortcuts', icon: Keyboard },
-  updates: { label: 'Updates', icon: Download },
+  assistants: { label: 'AI assistants', icon: Sparkles },
+  audit: { label: 'Audit log', icon: ScrollText },
+  about: { label: 'About', icon: Info },
 }
 
 const ACCENT_NAMES: Record<Accent, string> = {
@@ -96,9 +106,13 @@ export function SettingsPage() {
   }, [])
   const [params, setParams] = useSearchParams()
   const phone = useLayout() === 'phone'
+  const session = useSession()
+  // AI assistants, only where they can be used. A server that has them still shows the section;
+  // the page itself says when an administrator has turned them off.
+  const assistantsOn = Boolean(api.assistants) || Boolean(api.serverAssistants && session)
   // (A phone has no keys: no shortcuts.)
   const sections = (Object.keys(SECTION_NAMES) as Section[]).filter(
-    (section) => (section !== 'updates' || api.updates) && (section !== 'shortcuts' || !phone),
+    (section) => (section !== 'shortcuts' || !phone) && (section !== 'assistants' || assistantsOn),
   )
   const asked = params.get('section') as Section | null
   const section = asked && sections.includes(asked) ? asked : phone ? undefined : 'appearance'
@@ -132,9 +146,7 @@ export function SettingsPage() {
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <nav aria-label="Settings">
-          {sections
-            .filter((s) => s !== 'updates')
-            .map((s) => {
+          {sections.map((s) => {
               const { label, icon: Icon } = SECTION_NAMES[s]
               return (
                 <button
@@ -187,9 +199,18 @@ export function SettingsPage() {
           })}
         </nav>
       )}
-      <main className="min-w-0 flex-1 overflow-y-auto px-8 pt-5 pb-6 phone:px-4 phone:pt-1">
-        {section && <SectionBody section={section} />}
-      </main>
+      {section === 'assistants' || section === 'audit' ? (
+        // Their own page, filling the pane: one title, theirs, and their list scrolls inside it.
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <section aria-label={SECTION_NAMES[section].label} className="flex min-h-0 flex-1 flex-col">
+            {section === 'assistants' ? <AssistantsPage embedded /> : <AuditPage embedded />}
+          </section>
+        </div>
+      ) : (
+        <main className="min-w-0 flex-1 overflow-y-auto px-8 pt-5 pb-6 phone:px-4 phone:pt-1">
+          {section && <SectionBody section={section} />}
+        </main>
+      )}
     </div>
   )
 }
@@ -215,7 +236,9 @@ function SectionSummary({ section }: { section: Section }) {
           ? 'All'
           : p.namespaces.namespace,
     shortcuts: '',
-    updates: '',
+    assistants: '',
+    audit: '',
+    about: '',
   }[section]
   return <span className="ml-auto truncate text-[13px] text-ink-3">{said}</span>
 }
@@ -257,19 +280,28 @@ function SectionBody({ section }: { section: Section }) {
     namespaces: 'Which namespace a cluster opens in.',
     shortcuts:
       'Change a command’s keys, or put them back. The menus, the palette and ? show yours.',
-    updates: 'On this computer.',
+    assistants: 'What they may do, wherever they work.',
+    audit: 'What was done, by whom, and how it went.',
+    about: 'This version, and where the project is.',
   }[section]
   return (
     // (Narrower than 720 px, each setting's name goes above its control: see Setting.)
     <section aria-label={label} className="@container">
-      <h2 className="text-[17px] leading-6 font-semibold tracking-[-0.01em] text-ink-1">{label}</h2>
-      <p className="mb-4 text-[13px] text-ink-3">{lead}</p>
+      {/* About leads with the mark and the name, so it has no second heading. */}
+      {section !== 'about' && (
+        <>
+          <h2 className="text-[17px] leading-6 font-semibold tracking-[-0.01em] text-ink-1">
+            {label}
+          </h2>
+          <p className="mb-4 text-[13px] text-ink-3">{lead}</p>
+        </>
+      )}
       {section === 'appearance' && <Appearance />}
       {section === 'time' && <Time />}
       {section === 'terminal' && <Terminal />}
       {section === 'namespaces' && <Namespaces />}
       {section === 'shortcuts' && <ShortcutsSection />}
-      {section === 'updates' && <Updates />}
+      {section === 'about' && <About />}
       <p className="mt-4 flex flex-wrap items-center gap-2.5 text-xs text-ink-3">
         {keptWhere()}
         {restorable.length > 0 && (
@@ -823,6 +855,59 @@ function Namespaces() {
         )}
       </div>
     </Setting>
+  )
+}
+
+/** This version, whether it looks for a newer one, and where the project is. */
+function About() {
+  const info = useQuery({ queryKey: ['app-info'], queryFn: () => api.app.info() }).data
+  const platform =
+    { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }[info?.platform ?? ''] ?? info?.platform
+  const link = 'font-medium text-accent-strong hover:underline'
+  return (
+    <div>
+      <header className="flex items-center gap-4 pb-6">
+        <Logo className="size-12" />
+        <div>
+          <h3 className="text-[22px] leading-7 font-semibold tracking-[-0.01em] text-ink-1">
+            Lumovi
+          </h3>
+          <p className="text-[13px] text-ink-3">A calm, fast Kubernetes dashboard.</p>
+        </div>
+      </header>
+      {api.updates && <Updates />}
+      <dl className="border-t border-line text-[13px]">
+        {platform && <Fact name="Platform">{platform}</Fact>}
+        {info?.electron && <Fact name="Electron">{info.electron}</Fact>}
+        {info?.chrome && <Fact name="Chrome">{info.chrome}</Fact>}
+        {info?.node && <Fact name="Node">{info.node}</Fact>}
+        <Fact name="Website">
+          <button
+            type="button"
+            onClick={() => api.app.openExternal('https://lumovi.dev')}
+            className={link}
+          >
+            lumovi.dev
+          </button>
+        </Fact>
+        <Fact name="Project">
+          <button type="button" onClick={() => api.app.openExternal(REPO_URL)} className={link}>
+            <GithubMark className="mr-1.5 inline size-3.5 align-[-2px]" />
+            Lumovi on GitHub
+          </button>
+        </Fact>
+      </dl>
+    </div>
+  )
+}
+
+/** One line of About: its name, and what it is. */
+function Fact({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-1 items-baseline gap-x-6 gap-y-1 border-b border-line py-3.5 @min-[720px]:grid-cols-[200px_minmax(0,1fr)]">
+      <dt className="text-ink-3">{name}</dt>
+      <dd className="min-w-0 text-ink-1">{children}</dd>
+    </div>
   )
 }
 

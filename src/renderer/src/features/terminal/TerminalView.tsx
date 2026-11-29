@@ -22,12 +22,14 @@ addEventListener('pointerdown', () => void (lastPressWasKey = false), true)
  * stuck). Focus is on the body when what had it went away, like Reconnect.
  */
 function takeFocus(host: HTMLElement, session: TerminalSession) {
-  const active = document.activeElement!
+  const active = document.activeElement
+  if (!active) return
   const browsing = active.getAttribute('role') === 'tab' && lastPressWasKey
-  // (The menu that asked for it, still closing, counts: it doesn't take the focus back.)
+  // 菜单还在关上时也算在这里。底部钉住的 shell 没有 aside，焦点没被挪走时仍进入终端。
+  const panel = host.closest('aside')
   const here =
     active === document.body ||
-    host.closest('aside')!.contains(active) ||
+    (panel ? panel.contains(active) : true) ||
     active.closest('[role="menu"]') !== null
   if (here && !browsing) session.focus()
 }

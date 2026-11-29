@@ -38,7 +38,8 @@ export const EventList = forwardRef<
     let day = ''
     for (const event of events) {
       const label = dayOf(event.time, now)
-      if (label !== day) made.push({ kind: 'day', label })
+      // Today has no heading: the newest is already at the top.
+      if (label !== day && label !== 'Today') made.push({ kind: 'day', label })
       day = label
       made.push({ kind: 'event', event })
     }

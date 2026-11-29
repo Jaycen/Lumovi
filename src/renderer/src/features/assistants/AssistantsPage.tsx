@@ -3,7 +3,7 @@
  * they may do and where (Permissions), and what they did (Activity). The
  * desktop app's and a server's, each with its tabs.
  */
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import type { LumoviApi } from '@shared/api'
 import { useContexts } from '@renderer/hooks/queries'
@@ -25,27 +25,39 @@ interface Tab {
   content: ReactNode
 }
 
-export function AssistantsPage() {
+export function AssistantsPage({ embedded = false }: { embedded?: boolean }) {
   useEffect(() => {
+    if (embedded) return
     document.title = 'AI assistants — Lumovi'
-  }, [])
+  }, [embedded])
   return api.serverAssistants ? (
-    <ServerAssistants assistants={api.serverAssistants} permissions={api.aiPermissions!} />
+    <ServerAssistants
+      embedded={embedded}
+      assistants={api.serverAssistants}
+      permissions={api.aiPermissions!}
+    />
   ) : (
-    <DesktopAssistants assistants={api.assistants!} permissions={api.aiPermissions!} />
+    <DesktopAssistants
+      embedded={embedded}
+      assistants={api.assistants!}
+      permissions={api.aiPermissions!}
+    />
   )
 }
 
 function DesktopAssistants({
+  embedded,
   assistants,
   permissions,
 }: {
+  embedded: boolean
   assistants: NonNullable<LumoviApi['assistants']>
   permissions: NonNullable<LumoviApi['aiPermissions']>
 }) {
   const contexts = useContexts().data
   return (
     <Page
+      embedded={embedded}
       scope="Kubeconfig"
       scopeLine={contexts && plural(contexts.contexts.length, 'context', 'contexts')}
       end={
@@ -73,9 +85,11 @@ function DesktopAssistants({
 }
 
 function ServerAssistants({
+  embedded,
   assistants,
   permissions,
 }: {
+  embedded: boolean
   assistants: NonNullable<LumoviApi['serverAssistants']>
   permissions: NonNullable<LumoviApi['aiPermissions']>
 }) {
@@ -86,6 +100,7 @@ function ServerAssistants({
   if (!status) return null
   return (
     <Page
+      embedded={embedded}
       scope={session.fleet ? 'Fleet' : session.cluster!}
       scopeLine={
         session.fleet && contexts
@@ -118,35 +133,58 @@ function ServerAssistants({
 
 /** The page: where it is (and who), its tabs, and the one chosen. */
 function Page({
+  embedded,
   scope,
   scopeLine,
   end,
   tabs,
 }: {
+  /** Open inside Settings: no header of its own, and its tab stays in the page. */
+  embedded: boolean
   scope: string
   scopeLine?: string
   end?: ReactNode
   tabs: Tab[]
 }) {
   const { tab } = useParams()
-  const current = tabs.find(({ path }) => path === tab)
-  if (tabs.length && !current) return <Navigate replace to={`/assistants/${tabs[0]!.path}`} />
+  const [here, setHere] = useState(tabs[0]?.path)
+  const chosen = embedded ? here : tab
+  const current = tabs.find(({ path }) => path === chosen)
+  if (!embedded && tabs.length && !current) {
+    return <Navigate replace to={`/assistants/${tabs[0]!.path}`} />
+  }
+  const intro =
+    api.host === 'desktop'
+      ? 'Lumovi is an MCP server, so any AI assistant or agent that speaks MCP can use your clusters through it. Assistants never get more than your kubeconfig allows, and your permissions narrow it further.'
+      : 'Lumovi is an MCP server, so any AI assistant or agent that speaks MCP can act as you through it. Assistants never get more than your own access, and your permissions narrow it further.'
   return (
-    <div className="vt-page flex h-full flex-col overflow-hidden bg-app">
-      <PageHeader scope={scope} scopeLine={scopeLine} end={end} />
+    // Inside Settings it takes the panel's own surface and type, as Appearance does. On its own
+    // page it's the gray page, with the large title.
+    <div className={cn('vt-page flex h-full flex-col overflow-hidden', !embedded && 'bg-app')}>
+      {!embedded && <PageHeader scope={scope} scopeLine={scopeLine} end={end} />}
       <main className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[1240px] px-5 pt-8 pb-16">
-          <div className="flex flex-wrap items-start gap-4">
-            <h1 className="flex-[1_1_420px] text-[28px] leading-[1.15] headline text-ink-1">
-              <span className="block">AI assistants</span>
-              <span className="block text-ink-3">What they may do, wherever they work.</span>
-            </h1>
-            <p className="max-w-[520px] flex-[1_1_360px] pt-0.5 text-[13px] text-ink-2">
-              {api.host === 'desktop'
-                ? 'Lumovi is an MCP server, so any AI assistant or agent that speaks MCP can use your clusters through it. Assistants never get more than your kubeconfig allows, and your permissions narrow it further.'
-                : 'Lumovi is an MCP server, so any AI assistant or agent that speaks MCP can act as you through it. Assistants never get more than your own access, and your permissions narrow it further.'}
-            </p>
-          </div>
+        <div
+          className={cn(
+            embedded ? 'px-8 pt-5 pb-16 phone:px-4 phone:pt-1' : 'mx-auto max-w-[1240px] px-5 pt-8 pb-16',
+          )}
+        >
+          {embedded ? (
+            <>
+              <h2 className="text-[17px] leading-6 font-semibold tracking-[-0.01em] text-ink-1">
+                AI assistants
+              </h2>
+              <p className="mt-0.5 text-[13px] text-ink-3">What they may do, wherever they work.</p>
+              <p className="mt-3 max-w-[640px] text-[13px] text-ink-2">{intro}</p>
+            </>
+          ) : (
+            <div className="flex flex-wrap items-start gap-4">
+              <h1 className="flex-[1_1_420px] text-[28px] leading-[1.15] headline text-ink-1">
+                <span className="block">AI assistants</span>
+                <span className="block text-ink-3">What they may do, wherever they work.</span>
+              </h1>
+              <p className="max-w-[520px] flex-[1_1_360px] pt-0.5 text-[13px] text-ink-2">{intro}</p>
+            </div>
+          )}
           {tabs.length === 0 ? (
             <p className="mt-8 text-[13px] text-ink-2">
               This server’s administrator has turned AI assistants off.
@@ -162,10 +200,18 @@ function Page({
                     key={path}
                     to={`/assistants/${path}`}
                     replace
-                    aria-current={path === tab ? 'page' : undefined}
+                    aria-current={path === chosen ? 'page' : undefined}
+                    onClick={
+                      embedded
+                        ? (event) => {
+                            event.preventDefault()
+                            setHere(path)
+                          }
+                        : undefined
+                    }
                     className={cn(
                       'flex items-center gap-1.5 py-2.5 text-[13px] transition-colors',
-                      path === tab
+                      path === chosen
                         ? 'font-semibold text-ink-1 shadow-[inset_0_-2px_0_var(--color-ink-1)]'
                         : 'text-ink-2 hover:text-ink-1',
                     )}
@@ -184,7 +230,7 @@ function Page({
           )}
         </div>
       </main>
-      <Commands />
+      {!embedded && <Commands />}
     </div>
   )
 }

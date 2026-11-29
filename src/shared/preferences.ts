@@ -86,7 +86,14 @@ export type PreferenceKey = keyof Preferences | 'theme' | 'autoUpdate' | `shortc
 
 /** Each section's settings, as its Restore puts them back. */
 export const SECTIONS: Record<
-  'appearance' | 'time' | 'terminal' | 'namespaces' | 'shortcuts' | 'updates',
+  | 'appearance'
+  | 'time'
+  | 'terminal'
+  | 'namespaces'
+  | 'shortcuts'
+  | 'assistants'
+  | 'audit'
+  | 'about',
   PreferenceKey[]
 > = {
   appearance: ['theme', 'accent', 'density', 'textSize'],
@@ -94,7 +101,11 @@ export const SECTIONS: Record<
   terminal: ['terminalFont', 'terminalFontSize', 'copyOnSelect', 'shell'],
   namespaces: ['namespaces'],
   shortcuts: ['shortcuts'],
-  updates: ['autoUpdate'],
+  // Pages, not settings: nothing here is restored. AI assistants and the audit log open here.
+  assistants: [],
+  audit: [],
+  // The version, and (on the desktop) whether updates are checked for.
+  about: ['autoUpdate'],
 }
 
 /** A namespace's name, as Kubernetes has them. */

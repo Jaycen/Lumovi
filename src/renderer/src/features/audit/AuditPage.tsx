@@ -24,13 +24,17 @@ import { ExportMenu, Verification, VerifyButton } from './Tools'
 import { useAuditEvents, useAuditInfo } from './use-audit'
 import { withTime } from '@renderer/lib/time'
 
-export function AuditPage() {
+export function AuditPage({ embedded = false }: { embedded?: boolean }) {
   useEffect(() => {
+    if (embedded) return
     document.title = 'Audit log — Lumovi'
-  }, [])
+  }, [embedded])
   const session = useSession()
   const [params, setParams] = useSearchParams()
-  const filters = useMemo(() => filtersOf(params), [params])
+  // Open inside Settings, its filters stay here: the address is the section's.
+  const [own, setOwn] = useState<AuditFilters>(() => filtersOf(new URLSearchParams()))
+  const fromAddress = useMemo(() => filtersOf(params), [params])
+  const filters = embedded ? own : fromAddress
   const key = paramsOf(filters).toString()
   const query = useMemo(() => queryOf(filters), [filters])
   const info = useAuditInfo().data
@@ -40,7 +44,8 @@ export function AuditPage() {
   const [verified, setVerified] = useState<AuditVerification>()
   const list = useRef<EventListHandle>(null)
 
-  const setFilters = (next: AuditFilters) => setParams(paramsOf(next), { replace: true })
+  const setFilters = (next: AuditFilters) =>
+    embedded ? setOwn(next) : setParams(paramsOf(next), { replace: true })
   const people = useMemo(
     // People: not Lumovi itself.
     () =>
@@ -66,22 +71,44 @@ export function AuditPage() {
   const filtered = narrowing(filters) > 0 || filters.text.trim() !== ''
 
   return (
-    <div className="vt-page flex h-full flex-col overflow-hidden bg-app">
-      <PageHeader
-        scope={
-          api.host === 'desktop' ? 'This computer' : session!.fleet ? 'Fleet' : session!.cluster!
-        }
-        end={session && <span className="truncate text-xs text-ink-2">{session.user.name}</span>}
-      />
+    // Inside Settings it takes the panel's own surface and type, as Appearance does. On its own
+    // page it's the gray page, with the large title.
+    <div className={cn('vt-page flex h-full flex-col overflow-hidden', !embedded && 'bg-app')}>
+      {!embedded && (
+        <PageHeader
+          scope={
+            api.host === 'desktop' ? 'This computer' : session!.fleet ? 'Fleet' : session!.cluster!
+          }
+          end={session && <span className="truncate text-xs text-ink-2">{session.user.name}</span>}
+        />
+      )}
       <div className="relative flex min-h-0 flex-1">
         <main className="flex min-w-0 flex-1 flex-col">
-          <div className="shrink-0 border-b border-line bg-app px-5 pt-6 pb-4">
+          <div
+            className={cn(
+              'shrink-0 border-b border-line pb-4',
+              embedded ? 'px-8 pt-5 phone:px-4 phone:pt-1' : 'bg-app px-5 pt-6',
+            )}
+          >
             <div className="flex flex-wrap items-start gap-4">
               <div className="min-w-0 flex-[1_1_420px]">
-                <h1 className="text-[28px] leading-[1.15] headline text-ink-1">
-                  <span className="block">Audit log</span>
-                  <span className="block text-ink-3">What was done, by whom, and how it went.</span>
-                </h1>
+                {embedded ? (
+                  <>
+                    <h2 className="text-[17px] leading-6 font-semibold tracking-[-0.01em] text-ink-1">
+                      Audit log
+                    </h2>
+                    <p className="mt-0.5 text-[13px] text-ink-3">
+                      What was done, by whom, and how it went.
+                    </p>
+                  </>
+                ) : (
+                  <h1 className="text-[28px] leading-[1.15] headline text-ink-1">
+                    <span className="block">Audit log</span>
+                    <span className="block text-ink-3">
+                      What was done, by whom, and how it went.
+                    </span>
+                  </h1>
+                )}
                 {info && <Kept info={info} />}
               </div>
               <div className="flex shrink-0 items-center gap-2">
@@ -183,7 +210,7 @@ export function AuditPage() {
           </div>
         )}
       </div>
-      <Commands />
+      {!embedded && <Commands />}
     </div>
   )
 }
