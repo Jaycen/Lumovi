@@ -20,6 +20,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react'
+import { useLocation } from 'react-router'
 import { Button, IconButton } from '@renderer/components/Button'
 import { Kbd } from '@renderer/components/Kbd'
 import { api } from '@renderer/lib/api'
@@ -43,10 +44,9 @@ const inTerminal = (event: FocusEvent) =>
   (event.target as HTMLElement).classList.contains('xterm-helper-textarea')
 
 /**
- * The tabs below a cluster's pages: a thin bar that's always there (with its tabs, if any), which
- * opens into them. A terminal's tab is a shell on this computer with kubectl pointed at its
- * cluster (⌃` shows one, or opens one); a kept object's is the object, as the detail panel shows
- * it, kept open while the pages above go elsewhere.
+ * The terminal over a cluster's pages, and the objects kept open below it. Closed, nothing of the
+ * terminal stays at the bottom. Full screen, it covers the page. A terminal tab is a shell on this
+ * computer, or a pod or node shell placed there. A kept object stays in its own strip.
  */
 export function TerminalDock({
   clusters,
@@ -57,7 +57,14 @@ export function TerminalDock({
    */
   clusters?: (pick: (context: string) => void) => ReactNode
 } = {}) {
-  const { tabs, kept, order, active, open, maximized, focus } = useDock()
+  const { tabs, order, active, open, present, maximized, focus } = useDock()
+  // 终端里正在看的那一个。点了钉在下面的对象之后，active 会离开终端，这里仍留在原来的 tab。
+  const remembered = useRef<string | null>(null)
+  if (active && tabs.some((tab) => tab.session.id === active)) remembered.current = active
+  const shownTerminal =
+    tabs.find((tab) => tab.session.id === remembered.current)?.session.id ??
+    tabs.at(-1)?.session.id ??
+    null
   const dock = useDock.getState()
   const keys = useKeys()
   const { context, namespace } = useCluster()
@@ -108,11 +115,11 @@ export function TerminalDock({
       if (document.activeElement instanceof HTMLInputElement) return
       useDock
         .getState()
-        .tabs.find((tab) => tab.session.id === active)
+        .tabs.find((tab) => tab.session.id === shownTerminal)
         ?.session.focus()
     })
     return () => clearTimeout(timer)
-  }, [open, active, focus])
+  }, [open, shownTerminal, focus])
   // Closed (or gone with the page), no terminal has focus: ⌘W is the window's again. And
   // if one had it (closed with ⌃`, its last tab closed), the page has it back.
   const panels = useRef<HTMLDivElement>(null)
@@ -124,9 +131,19 @@ export function TerminalDock({
     }
   }, [open])
 
-  /** As tall as it may be: most of the space it shares with the page above it. */
-  const tallest = () => section.current!.parentElement!.clientHeight * 0.85
-  const height = maximized ? '85%' : `${Math.max(MIN_HEIGHT, stored ?? HEIGHT)}px`
+  // 全屏盖住页面，侧栏换页时收起，和 Hide the tabs below 一样。还原时页面仍在上面，终端留在底部。
+  const { pathname } = useLocation()
+  const path = useRef(pathname)
+  useEffect(() => {
+    if (path.current === pathname) return
+    path.current = pathname
+    const dock = useDock.getState()
+    if (dock.open && dock.maximized) dock.toggleOpen()
+  }, [pathname])
+
+  /** As tall as it may be: the page it shares. */
+  const tallest = () => section.current!.parentElement!.clientHeight
+  const height = maximized ? '100%' : `${Math.max(MIN_HEIGHT, stored ?? HEIGHT)}px`
   const resize = (to: number) => {
     setStored(Math.round(Math.min(tallest(), Math.max(MIN_HEIGHT, to))))
     dock.setMaximized(false)
@@ -159,8 +176,9 @@ export function TerminalDock({
       event.preventDefault()
       dock.step(step)
     } else if (pressed(event, 'terminal.close')) {
+      if (!shownTerminal) return
       event.preventDefault()
-      dock.close(active!)
+      dock.close(shownTerminal)
     } else if (pressed(event, 'terminal.new')) {
       event.preventDefault()
       add()
@@ -168,6 +186,7 @@ export function TerminalDock({
   }
 
   return (
+    <>
     <section
       ref={section}
       aria-label="Tabs below"
@@ -180,7 +199,12 @@ export function TerminalDock({
           api.desktop!.setTerminalFocus(false)
         }
       }}
-      className="relative flex shrink-0 flex-col border-t border-line bg-surface-2"
+      className={cn(
+        'relative flex flex-col bg-surface-2',
+        // Full screen covers this page. Folded, only the bar stays. The header puts the bar away.
+        open && maximized ? 'absolute inset-0 z-20 border-t border-line' : 'shrink-0 border-t border-line',
+        !present && 'hidden',
+      )}
     >
       {open && (
         // Taller or shorter: dragged, or with the arrow keys.
@@ -203,28 +227,17 @@ export function TerminalDock({
           open && 'border-b border-line',
         )}
       >
-        {/* Always a terminal: the last one shown, or a new one, as ⌃` does. */}
-        <button
-          type="button"
-          aria-label={keys.label(tabs.length ? 'Show the terminal' : 'Open a terminal', 'terminal')}
-          onClick={toggle}
-          className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-ink-2 outline-none hover:bg-surface-3 hover:text-ink-1 focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          <SquareTerminal className="size-3.5" />
-          Terminal
-        </button>
-        {order.length > 0 && <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-line" />}
         <div
           role="tablist"
-          aria-label="Tabs below"
+          aria-label="Terminals"
           className="flex min-w-0 items-center gap-0.5 overflow-x-auto"
         >
           {order.map((id) => {
-            const selected = open && id === active
             const terminal = tabs.find((tab) => tab.session.id === id)
-            if (terminal) return <Tab key={id} tab={terminal} selected={selected} />
-            const object = kept.find((each) => each.id === id)
-            return object && <KeptTabButton key={id} kept={object} selected={selected} />
+            if (!terminal) return null
+            return (
+              <Tab key={id} tab={terminal} selected={open && id === shownTerminal} />
+            )
           })}
         </div>
         {clusters ? (
@@ -292,14 +305,79 @@ export function TerminalDock({
         className="relative flex min-h-0 flex-1"
       >
         {tabs.map((tab) => (
-          <Panel key={tab.session.id} tab={tab} shown={tab.session.id === active} />
+          <Panel key={tab.session.id} tab={tab} shown={tab.session.id === shownTerminal} />
         ))}
+      </div>
+    </section>
+    <KeptStrip />
+    </>
+  )
+}
+
+/** 钉在页面下面的对象。和顶部终端分开：Keep open below 只出现在这里。 */
+function KeptStrip() {
+  const kept = useDock((dock) => dock.kept)
+  const order = useDock((dock) => dock.order)
+  const active = useDock((dock) => dock.active)
+  const belowOpen = useDock((dock) => dock.belowOpen)
+  const stored = usePrefs((prefs) => prefs.terminalHeight)
+  if (!belowOpen || kept.length === 0) return null
+  const ids = order.filter((id) => kept.some((each) => each.id === id))
+  const shown = ids.includes(active ?? '') ? active : ids.at(-1)
+  return (
+    <section
+      aria-label="Kept open below"
+      style={{ height: `${Math.max(MIN_HEIGHT, stored ?? HEIGHT)}px` }}
+      onKeyDown={(event) => {
+        if (!pressed(event, 'terminal.close') || !shown) return
+        event.preventDefault()
+        useDock.getState().close(shown)
+      }}
+      onFocus={(event) => api.desktop!.setTerminalFocus(inTerminal(event) ? true : 'below')}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          api.desktop!.setTerminalFocus(false)
+        }
+      }}
+      className="flex shrink-0 flex-col border-t border-line bg-surface-2"
+    >
+      <header className="flex h-[39px] shrink-0 items-center gap-1 border-b border-line pr-2 pl-2">
+        <div
+          role="tablist"
+          aria-label="Kept open below"
+          className="flex min-w-0 items-center gap-0.5 overflow-x-auto"
+        >
+          {ids.map((id) => {
+            const object = kept.find((each) => each.id === id)
+            return object && <KeptTabButton key={id} kept={object} selected={id === shown} />
+          })}
+        </div>
+        <span className="flex-1" />
+        <IconButton
+          label="Hide what's kept open below"
+          className="size-7"
+          onClick={() => useDock.setState({ belowOpen: false })}
+        >
+          <ChevronDown />
+        </IconButton>
+      </header>
+      <div className="relative flex min-h-0 flex-1">
         {kept.map((each) => (
-          <KeptPanel key={each.id} kept={each} shown={each.id === active} />
+          <KeptPanel key={each.id} kept={each} shown={each.id === shown} />
         ))}
       </div>
     </section>
   )
+}
+
+/** 底栏上怎么称呼这个 tab：Pod、Node 用对象名，本机终端仍用集群名。 */
+function shellLabel(tab: TerminalTab): { name: string; detail?: string } {
+  const request = tab.session.request
+  if (request.target === 'container' || request.target === 'attach') {
+    return { name: request.pod, detail: 'pod' }
+  }
+  if (request.target === 'node') return { name: request.node, detail: 'node' }
+  return { name: tab.title ?? tab.context, ...(tab.title ? {} : { detail: tab.namespace }) }
 }
 
 function Tab({ tab, selected }: { tab: TerminalTab; selected: boolean }) {
@@ -311,6 +389,7 @@ function Tab({ tab, selected }: { tab: TerminalTab; selected: boolean }) {
   const ended = phase.state === 'ended' || phase.state === 'failed'
   const word = tab.quit ? 'ended' : ended ? 'exited' : undefined
   const id = tab.session.id
+  const { name, detail } = shellLabel(tab)
   // Renamed, it's shown (its name is edited where it's selected).
   const rename = () => {
     if (!selected) dock.select(id)
@@ -333,7 +412,7 @@ function Tab({ tab, selected }: { tab: TerminalTab; selected: boolean }) {
             <button
               type="button"
               role="tab"
-              aria-label={`${tabName(tab)}${word ? `, ${word}` : ''}`}
+              aria-label={`${name}${detail ? `, ${detail}` : ''}${word ? `, ${word}` : ''}`}
               id={`terminal-tab-${id}`}
               aria-selected={selected}
               aria-controls={`terminal-${id}`}
@@ -351,14 +430,14 @@ function Tab({ tab, selected }: { tab: TerminalTab; selected: boolean }) {
                   word ? 'text-ink-3' : selected ? 'text-ink-1' : 'text-ink-2',
                 )}
               />
-              <span className="max-w-48 truncate font-medium">{tab.title ?? tab.context}</span>
-              {!tab.title && tab.namespace && <span className="text-ink-3">{tab.namespace}</span>}
+              <span className="max-w-48 truncate font-medium">{name}</span>
+              {detail && <span className="text-ink-3">{detail}</span>}
               {word && <span className="text-ink-3 italic">{word}</span>}
             </button>
           )}
           <button
             type="button"
-            aria-label={`Close the terminal ${tabName(tab)}`}
+            aria-label={`Close the terminal ${name}`}
             onClick={() => dock.close(id)}
             className={cn(
               'mr-1 grid size-5 place-items-center rounded text-ink-3 outline-none hover:bg-line hover:text-ink-1 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent',
@@ -495,9 +574,15 @@ export function Panel({ tab, shown }: { tab: TerminalTab; shown: boolean }) {
                 }
               : {})}
             actions={
-              <Button variant="primary" onClick={() => dock.restart(tab.session.id)}>
-                <RotateCw /> {tab.quit ? 'Start a new shell' : 'Restart'}
-              </Button>
+              tab.session.request.target === 'local' ? (
+                <Button variant="primary" onClick={() => dock.restart(tab.session.id)}>
+                  <RotateCw /> {tab.quit ? 'Start a new shell' : 'Restart'}
+                </Button>
+              ) : (
+                <Button onClick={() => dock.close(tab.session.id)}>
+                  <X /> Close
+                </Button>
+              )
             }
           >
             {ended}

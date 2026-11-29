@@ -1,5 +1,5 @@
-import { Bug, MonitorDot, Play, Plug, RotateCw, SquareTerminal } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Bug, MonitorDot, Pin, Play, Plug, RotateCw, SquareTerminal } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { KubeObject, PluginVia } from '@shared/api'
 import { whose } from '@shared/plugins'
 import { Button } from '@renderer/components/Button'
@@ -8,6 +8,7 @@ import { useAccess } from '@renderer/hooks/access'
 import { useClusterName, useReadOnly } from '@renderer/hooks/settings'
 import { useMoment } from '@renderer/lib/confirm-moment'
 import { formatRef } from '@renderer/lib/routes'
+import { api } from '@renderer/lib/api'
 import { cn } from '@renderer/lib/cn'
 import { useActionsUi } from '@renderer/state/actions'
 import { useCluster } from '@renderer/state/cluster'
@@ -16,7 +17,8 @@ import { TheirText } from '@renderer/plugins/TheirText'
 import { NotAllowed } from '../access/NotAllowed'
 import { useAccessHere } from '../access/use-access'
 import { TerminalSession } from '../terminal/session'
-import { TerminalNotice, TerminalView, usePhase } from '../terminal/TerminalView'
+import { useDock } from '../terminal/dock'
+import { PlacedShell, TerminalNotice, TerminalView, usePhase } from '../terminal/TerminalView'
 
 interface ContainerStatus {
   name: string
@@ -71,6 +73,12 @@ export function ShellTab({ pod }: { pod: KubeObject }) {
   // Until the pod shows it, a new container is listed, and waited for.
   const choices = containers.includes(container) ? containers : [...containers, container]
   const [attempt, setAttempt] = useState(0)
+  const pin = useRef<(() => void) | null>(null)
+  const [showPin, setShowPin] = useState(false)
+  const setPin = useCallback((next: (() => void) | null) => {
+    pin.current = next
+    setShowPin(next !== null)
+  }, [])
   const { readOnly, said } = useReadOnly()
   const attach = how === 'attach'
   const [allowed] = useAccess([
@@ -157,6 +165,7 @@ export function ShellTab({ pod }: { pod: KubeObject }) {
           ...(startedVia && !attach ? { via: startedVia } : {}),
         }}
         onReconnect={() => setAttempt(attempt + 1)}
+        onPin={setPin}
         pod={pod}
       />
     )
@@ -187,6 +196,15 @@ export function ShellTab({ pod }: { pod: KubeObject }) {
           </span>
         )}
         <span className="flex-1" />
+        {showPin && (
+          <Button
+            variant="ghost"
+            className="h-7 px-2 text-xs"
+            onClick={() => pin.current?.()}
+          >
+            <Pin /> Pin terminal
+          </Button>
+        )}
         {!startHere && (
           <Button
             variant="ghost"
@@ -345,11 +363,13 @@ function Session({
   request,
   pod,
   onReconnect,
+  onPin,
 }: {
   how: How
   request: { context: string; namespace: string; pod: string; container: string }
   pod: KubeObject
   onReconnect: () => void
+  onPin: (pin: (() => void) | null) => void
 }) {
   // A new session (a new shell, or attached anew) when the container changes, or on reconnect:
   // the component's key.
@@ -368,7 +388,23 @@ function Session({
       ),
   )
   const phase = usePhase(session)
+  const [placed, setPlaced] = useState(false)
   const start = useActionsUi((state) => state.start)
+  useEffect(() => {
+    if (placed || !api.desktop) {
+      onPin(null)
+      return
+    }
+    onPin(() => {
+      useDock.getState().place(session, {
+        context: request.context,
+        namespace: request.namespace,
+        title: request.pod,
+      })
+      setPlaced(true)
+    })
+    return () => onPin(null)
+  }, [placed, onPin, session, request.context, request.namespace, request.pod])
 
   const noShell =
     how === 'shell' &&
@@ -384,6 +420,8 @@ function Session({
             ? phase.exit.message!
             : `The shell exited with code ${phase.exit.code}.`
         : undefined
+
+  if (placed) return <PlacedShell session={session} onAgain={onReconnect} />
 
   return (
     <TerminalView

@@ -38,6 +38,7 @@ import { useContexts, useVersion } from '@renderer/hooks/queries'
 import { useResources } from '@renderer/hooks/resources'
 import { usePlugins } from '@renderer/hooks/plugins'
 import { WarningsDialog, WarningsRow } from '../events/warnings'
+import { useDock } from '../terminal/dock'
 import { useClusterName, useReadOnly } from '@renderer/hooks/settings'
 import { formatDateTime } from '@renderer/lib/format'
 import { api } from '@renderer/lib/api'
@@ -179,6 +180,11 @@ export function Sidebar() {
       <nav
         ref={nav}
         aria-label="Resources"
+        // 全屏终端盖住页面。点侧栏（包括当前这一项）就收起，页面回到上面。
+        onClick={() => {
+          const dock = useDock.getState()
+          if (dock.open && dock.maximized) dock.toggleOpen()
+        }}
         // With plugins it can be longer than the window; it scrolls without a scrollbar, as macOS's do.
         className="min-h-0 flex-1 [scrollbar-width:none] overflow-y-auto px-3 pb-3 no-drag"
         style={

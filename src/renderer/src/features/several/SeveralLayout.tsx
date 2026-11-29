@@ -7,6 +7,7 @@ import {
   ChevronsUpDown,
   RotateCw,
   Server,
+  SquareTerminal,
   Activity,
 } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
@@ -37,6 +38,7 @@ import { toast } from '@renderer/state/toasts'
 import { Commands } from '../shell/Commands'
 import { menuItem } from '../shell/menu-styles'
 import { ShortcutsDialog } from '../shell/ShortcutsDialog'
+import { useDock } from '../terminal/dock'
 import { TerminalDock } from '../terminal/TerminalDock'
 import { ClusterDot } from './ClusterDot'
 import {
@@ -167,7 +169,7 @@ function SeveralFrame() {
     <div className="flex h-full">
       <SeveralSidebar />
       <main className="flex min-w-0 flex-1 flex-col py-2 pr-2 drag">
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-panel no-drag">
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-panel no-drag">
           <SeveralHeader />
           <div className="relative flex min-h-0 flex-1">
             <div
@@ -379,6 +381,7 @@ function SeveralHeader() {
       <Icon className="ml-1 size-4 text-ink-2" aria-hidden />
       <h1 className="flex-1 truncate text-[15px] font-semibold text-ink-1">{title}</h1>
       <SeveralNamespaces />
+      {api.desktop && <SeveralTerminal />}
       <IconButton
         label="Refresh"
         className="no-drag"
@@ -391,6 +394,25 @@ function SeveralHeader() {
         <RotateCw />
       </IconButton>
     </header>
+  )
+}
+
+/** The terminal, at the bar's right. It opens over the page, as one cluster's does. */
+function SeveralTerminal() {
+  const open = useDock((dock) => dock.open)
+  return (
+    <IconButton
+      label={open ? 'Hide the terminal' : 'Open a terminal'}
+      className="no-drag"
+      onClick={() => {
+        const dock = useDock.getState()
+        if (dock.open) dock.dismiss()
+        else if (dock.tabs.length === 0) dock.ask?.(true)
+        else dock.toggle('', undefined)
+      }}
+    >
+      <SquareTerminal />
+    </IconButton>
   )
 }
 

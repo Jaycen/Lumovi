@@ -171,7 +171,7 @@ export function ClusterLayout() {
         </button>
         <SidebarOrDrawer />
         <main className="flex min-w-0 flex-1 flex-col py-2 pr-2 drag narrow:p-0">
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-panel no-drag narrow:rounded-none narrow:border-0 narrow:shadow-none">
+          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-panel no-drag narrow:rounded-none narrow:border-0 narrow:shadow-none">
             <Header />
             {api.host === 'server' && <ServerBanner />}
             {api.host === 'server' && <ReadOnlyOutsideBanner />}

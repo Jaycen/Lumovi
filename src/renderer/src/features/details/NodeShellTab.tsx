@@ -1,5 +1,6 @@
 import {
   CircleAlert,
+  Pin,
   Play,
   RotateCw,
   Settings2,
@@ -7,7 +8,7 @@ import {
   Square,
   SquareTerminal,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Tail } from '@renderer/components/Tail'
 import { IMAGE_REFERENCE, isNodeShellSetting, NAMESPACE_NAME } from '@shared/node-shell'
 import type { KubeObject, NodeShellRequest, NodeShellSetting } from '@shared/api'
@@ -21,6 +22,7 @@ import {
   useReadOnly,
   useSharedSettings,
 } from '@renderer/hooks/settings'
+import { api } from '@renderer/lib/api'
 import { kubectl } from '@renderer/lib/kubectl'
 import { useCluster } from '@renderer/state/cluster'
 import { toast } from '@renderer/state/toasts'
@@ -28,7 +30,8 @@ import { NotAllowed } from '../access/NotAllowed'
 import { useAccessHere } from '../access/use-access'
 import { ActionDialog } from '../actions/ActionDialog'
 import { TerminalSession } from '../terminal/session'
-import { TerminalNotice, TerminalView, usePhase } from '../terminal/TerminalView'
+import { useDock } from '../terminal/dock'
+import { PlacedShell, TerminalNotice, TerminalView, usePhase } from '../terminal/TerminalView'
 
 type Mode = NodeShellRequest['mode']
 
@@ -83,6 +86,12 @@ export function NodeShellTab({ node }: { node: KubeObject }) {
   // A started shell (each start a new one), or none yet.
   /** The shell started, and the image it was started from. */
   const [attempt, setAttempt] = useState<{ n: number; mode: Mode; image: string } | null>(null)
+  const pin = useRef<(() => void) | null>(null)
+  const [showPin, setShowPin] = useState(false)
+  const setPin = useCallback((next: (() => void) | null) => {
+    pin.current = next
+    setShowPin(next !== null)
+  }, [])
   // Its settings, from the toolbar, or from a shell that failed (which, saved, starts over).
   const [editing, setEditing] = useState<'toolbar' | 'failure' | null>(null)
   // Its pod created, watched until it runs, a shell opened in it, and deleted.
@@ -146,6 +155,7 @@ export function NodeShellTab({ node }: { node: KubeObject }) {
         image={attempt.image}
         onStart={start}
         onSettings={() => setEditing('failure')}
+        onPin={setPin}
       />
     )
   }
@@ -167,6 +177,11 @@ export function NodeShellTab({ node }: { node: KubeObject }) {
           ))}
         </select>
         <span className="flex-1" />
+        {showPin && (
+          <Button variant="ghost" className="h-7 px-2 text-xs" onClick={() => pin.current?.()}>
+            <Pin /> Pin terminal
+          </Button>
+        )}
         {attempt && (
           <Button variant="ghost" className="h-7 px-2 text-xs" onClick={() => setAttempt(null)}>
             <Square /> End
@@ -262,14 +277,31 @@ function Session({
   image,
   onStart,
   onSettings,
+  onPin,
 }: {
   request: NodeShellRequest
   image: string
   onStart: (mode: Mode) => void
   onSettings: () => void
+  onPin: (pin: (() => void) | null) => void
 }) {
   const [session] = useState(() => new TerminalSession(request))
+  const [placed, setPlaced] = useState(false)
   const phase = usePhase(session)
+  useEffect(() => {
+    if (placed || !api.desktop) {
+      onPin(null)
+      return
+    }
+    onPin(() => {
+      useDock.getState().place(session, {
+        context: request.context,
+        title: request.node,
+      })
+      setPlaced(true)
+    })
+    return () => onPin(null)
+  }, [placed, onPin, session, request.context, request.node])
   // Before anything's typed (after, it's the last command's), how a shell on the node ends says
   // what it lacks. Nodes without a shell of their own (Talos, Bottlerocket): there's the pod's.
   const lacks = (code: number) =>
@@ -312,6 +344,8 @@ function Session({
                 ? phase.exit.message!
                 : `The shell exited with code ${phase.exit.code}.`
         : undefined
+
+  if (placed) return <PlacedShell session={session} onAgain={() => onStart(request.mode)} />
 
   return (
     <TerminalView

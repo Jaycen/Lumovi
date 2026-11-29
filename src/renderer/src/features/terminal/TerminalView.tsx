@@ -1,5 +1,8 @@
+import { RotateCw, SquareTerminal } from 'lucide-react'
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { Button } from '@renderer/components/Button'
 import { cn } from '@renderer/lib/cn'
+import { useDock } from './dock'
 import type { Phase, TerminalSession } from './session'
 
 /** Where a session is at, as the page re-renders it. */
@@ -115,6 +118,37 @@ export function TerminalNotice({
         {detail && <span className="mt-0.5 block text-xs text-ink-3">{detail}</span>}
       </p>
       {actions}
+    </div>
+  )
+}
+
+/** 这个 shell 已经不在面板里：它在顶部终端，或者从那里关掉了。 */
+export function PlacedShell({
+  session,
+  onAgain,
+}: {
+  session: TerminalSession
+  onAgain: () => void
+}) {
+  const open = useDock((dock) => dock.tabs.some((tab) => tab.session.id === session.id))
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+      <p className="max-w-sm text-[13px] leading-relaxed text-ink-2">
+        {open ? 'This shell is open in the terminal.' : 'This shell was closed in the terminal.'}
+      </p>
+      <div className="flex gap-2">
+        {open && (
+          <Button
+            variant="primary"
+            onClick={() => useDock.getState().select(session.id)}
+          >
+            <SquareTerminal /> Show the terminal
+          </Button>
+        )}
+        <Button variant={open ? 'secondary' : 'primary'} onClick={onAgain}>
+          <RotateCw /> {open ? 'Start another' : 'Start again'}
+        </Button>
+      </div>
     </div>
   )
 }

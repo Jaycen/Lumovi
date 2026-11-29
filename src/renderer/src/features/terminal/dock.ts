@@ -71,6 +71,13 @@ interface Dock {
   /** The tab shown, by its id (a terminal's is its session's). */
   active: string | null
   open: boolean
+  /**
+   * The bottom bar is on the page. False after the header closes the terminal: nothing stays
+   * below. Hide the tabs below only folds the panels and leaves this bar.
+   */
+  present: boolean
+  /** Kept objects, shown in their own strip. Not the terminal. */
+  belowOpen: boolean
   maximized: boolean
   /** Asks the dock to focus the shown terminal (a counter: each ask is new). */
   focus: number
@@ -86,8 +93,19 @@ interface Dock {
   ask?: (fresh: boolean) => void
   /** A new terminal for `context`, shown at once. */
   add(context: string, namespace?: string): TerminalTab
-  /** Keeps an object open below, on `tab`, and shows it: once a window, so again shows it. */
+  /**
+   * Keeps an object open below, on `tab`, and shows that strip. A shell tab is kept on its
+   * overview: a pod or node shell joins the terminal only through `place`.
+   */
   keep(context: string, object: ObjectRef, tab: string): KeptTab
+  /**
+   * Moves a shell that is already running (a pod's, a node's) into the terminal and shows it.
+   * The panel lets go of it afterwards; the terminal holds it.
+   */
+  place(
+    session: TerminalSession,
+    where: { context: string; namespace?: string; title: string },
+  ): void
   /** The kept object, where it is. */
   keptOf(context: string, object: ObjectRef): KeptTab | undefined
   /** A kept object's tab, as it's shown. */
@@ -125,8 +143,10 @@ interface Dock {
    * `context` if there's none; shown already, the tabs below are hidden.
    */
   toggle(context: string, namespace?: string): void
-  /** Shows the tabs below, on the tab last shown, or hides them. */
+  /** Shows the tabs below, on the tab last shown, or hides them. The bar stays. */
   toggleOpen(): void
+  /** Puts the terminal away: no bar left below. The header button. */
+  dismiss(): void
   /** What this window has below, to keep for when Lumovi opens it again. */
   snapshot(): BelowSnapshot
   /**
@@ -171,12 +191,16 @@ export const useDock = create<Dock>()((set, get) => {
     // The neighbour takes its place: the one after it, or before it at the end.
     const next = rest[Math.min(index, rest.length - 1)] ?? null
     if (active === id && next) show(next)
+    const terminalsLeft = get().tabs.some((tab) => tab.session.id !== id)
     set((dock) => ({
       tabs: dock.tabs.filter((tab) => tab.session.id !== id),
       kept: dock.kept.filter((each) => each.id !== id),
       order: rest,
       active: active === id ? next : active,
-      open: dock.open && rest.length > 0,
+      // 最后一个 shell 关掉后，底栏一并收起。还有 shell 时，钉住的对象那一条单独留着。
+      open: dock.open && terminalsLeft,
+      present: dock.present && terminalsLeft,
+      belowOpen: get().belowOpen && get().kept.some((each) => each.id !== id),
       focus: dock.focus + 1,
     }))
   }
@@ -186,7 +210,10 @@ export const useDock = create<Dock>()((set, get) => {
     order: [],
     active: null,
     open: false,
-    maximized: false,
+    present: false,
+    belowOpen: false,
+    // 第一次打开是铺满。Restore 之后保持还原，直到再 Maximize。
+    maximized: true,
     focus: 0,
     add(context, namespace) {
       const tab = tabFor(context, namespace)
@@ -197,24 +224,58 @@ export const useDock = create<Dock>()((set, get) => {
         order: [...dock.order, tab.session.id],
         active: tab.session.id,
         open: true,
+        present: true,
         focus: dock.focus + 1,
       }))
       return tab
     },
     keep(context, object, tab) {
+      // Shell 留在详情里。钉到下面会在底部再开一个 shell，看起来就像进了顶部终端。
+      const on = tab === 'shell' ? 'overview' : tab
       const there = get().keptOf(context, object)
       if (there) {
+        if (there.tab === 'shell') get().setKeptTab(there.id, 'overview')
         get().select(there.id)
-        return there
+        return get().keptOf(context, object) ?? there
       }
-      const kept: KeptTab = { id: crypto.randomUUID(), context, object, tab }
+      const kept: KeptTab = { id: crypto.randomUUID(), context, object, tab: on }
       set((dock) => ({
         kept: [...dock.kept, kept],
         order: [...dock.order, kept.id],
         active: kept.id,
-        open: true,
+        belowOpen: true,
       }))
       return kept
+    },
+    place(session, where) {
+      const there = get().tabs.find((tab) => tab.session.id === session.id)
+      if (there) {
+        lastTerminal = there.session.id
+        set((dock) => ({
+          active: there.session.id,
+          open: true,
+          present: true,
+          focus: dock.focus + 1,
+        }))
+        return
+      }
+      // 面板还握着这次会话。先在这里握住，面板卸下时才不会把它关掉。
+      session.hold()
+      const tab: TerminalTab = {
+        session,
+        context: where.context,
+        ...(where.namespace ? { namespace: where.namespace } : {}),
+        title: where.title,
+      }
+      lastTerminal = session.id
+      set((dock) => ({
+        tabs: [...dock.tabs, tab],
+        order: [...dock.order, session.id],
+        active: session.id,
+        open: true,
+        present: true,
+        focus: dock.focus + 1,
+      }))
     },
     keptOf(context, object) {
       return get().kept.find((each) => each.context === context && same(each.object, object))
@@ -278,7 +339,7 @@ export const useDock = create<Dock>()((set, get) => {
           kept: [...dock.kept, kept],
           order: [...dock.order, kept.id],
           active: kept.id,
-          open: true,
+          belowOpen: true,
         }))
       }
       // (Its shell running, taken on; else ended, its name and place kept for a new one.)
@@ -294,6 +355,7 @@ export const useDock = create<Dock>()((set, get) => {
         order: [...dock.order, terminal.session.id],
         active: terminal.session.id,
         open: true,
+        present: true,
         focus: dock.focus + 1,
       }))
     },
@@ -319,9 +381,11 @@ export const useDock = create<Dock>()((set, get) => {
       set((dock) => ({ focus: dock.focus + 1 }))
     },
     step(by) {
-      const { order, active } = get()
-      const index = order.indexOf(active!)
-      get().select(order[(index + by + order.length) % order.length]!)
+      const ids = get().tabs.map((tab) => tab.session.id)
+      if (ids.length === 0) return
+      const current = ids.indexOf(get().active ?? '')
+      const index = current === -1 ? Math.max(0, ids.indexOf(lastTerminal ?? '')) : current
+      get().select(ids[(index + by + ids.length) % ids.length]!)
     },
     restart(id) {
       const index = get().tabs.findIndex((tab) => tab.session.id === id)
@@ -340,10 +404,14 @@ export const useDock = create<Dock>()((set, get) => {
     },
     select(id) {
       show(id)
+      const kept = get().kept.some((each) => each.id === id)
       // (Picked, a kept object that waits to be read is asked for: it reads now.)
+      // 钉住的对象只打开自己那一条，不把顶部终端打开。
       set((dock) => ({
         active: id,
-        open: true,
+        open: kept ? dock.open : true,
+        present: kept ? dock.present : true,
+        belowOpen: kept ? true : dock.belowOpen,
         focus: dock.focus + 1,
         kept: dock.kept.map((each) =>
           each.id === id && each.waiting ? { ...each, waiting: undefined } : each,
@@ -351,21 +419,28 @@ export const useDock = create<Dock>()((set, get) => {
       }))
     },
     toggle(context, namespace) {
-      const { open, active, tabs } = get()
-      if (open && isTerminal(active)) return set({ open: false })
+      const { open, tabs } = get()
+      if (open && tabs.length > 0) return set({ open: false })
       const terminal = tabs.find((tab) => tab.session.id === lastTerminal) ?? tabs.at(-1)
       if (terminal) get().select(terminal.session.id)
       else get().add(context, namespace)
     },
     toggleOpen() {
-      const { open, order, active } = get()
+      const { open, tabs } = get()
       if (open) return set({ open: false })
-      if (order.length === 0) return
+      const terminal =
+        tabs.find((tab) => tab.session.id === lastTerminal) ?? tabs.at(-1)
+      if (!terminal) return
+      lastTerminal = terminal.session.id
       set((dock) => ({
         open: true,
-        active: active ?? order.at(-1)!,
+        present: true,
+        active: terminal.session.id,
         focus: dock.focus + 1,
       }))
+    },
+    dismiss() {
+      set({ present: false, open: false })
     },
     setMaximized(maximized) {
       set({ maximized })
@@ -380,6 +455,8 @@ export const useDock = create<Dock>()((set, get) => {
         tabs: order.flatMap((id): BelowSnapshot['tabs'] => {
           const terminal = tabs.find((tab) => tab.session.id === id)
           if (terminal) {
+            // Pod、node 的 shell 跟着这次进程走，退出后再打开不会变成一台本机终端。
+            if (terminal.session.request.target !== 'local') return []
             const { context, namespace, title } = terminal
             return [{ kind: 'terminal', context, namespace, title }]
           }
@@ -434,12 +511,17 @@ export const useDock = create<Dock>()((set, get) => {
       }
       if (order.length === 0) return
       const active = (typeof shown === 'number' && order[shown]) || order.at(-1)!
+      const showingKept = objects.some((one) => one.id === active)
+      const wasOpen = open === true
       set({
         tabs: terminals,
         kept: objects,
         order,
         active,
-        open: open === true,
+        // 当时看的是钉住的对象：只打开那一条，不把终端打开。
+        open: wasOpen && !showingKept && terminals.length > 0,
+        present: wasOpen && !showingKept && terminals.length > 0,
+        belowOpen: wasOpen && showingKept,
         maximized: maximized === true,
       })
     },
@@ -458,7 +540,7 @@ export const useDock = create<Dock>()((set, get) => {
       const tab = ready ? shown : get().add(context)
       tab.session.paste(text)
       show(tab.session.id)
-      set((dock) => ({ open: true, active: tab.session.id, focus: dock.focus + 1 }))
+      set((dock) => ({ open: true, present: true, active: tab.session.id, focus: dock.focus + 1 }))
     },
   }
 })

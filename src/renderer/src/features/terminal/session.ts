@@ -144,6 +144,8 @@ export class TerminalSession {
   /** What the terminal sends its shell; kept while the shell is still being opened. */
   readonly #input = new ShellInput((data) => api.terminal.write(this.id, data))
   #ending: ReturnType<typeof setTimeout> | undefined
+  /** 同时握住它的地方。放到终端时面板和终端各握一次，松开一个不会把 shell 关掉。 */
+  #holds = 0
 
   /**
    * Nothing starts yet: React may make one and throw it away. `handed`, a shell running already
@@ -300,8 +302,14 @@ export class TerminalSession {
    * developing).
    */
   hold(): () => void {
+    this.#holds += 1
     clearTimeout(this.#ending)
+    let released = false
     return () => {
+      if (released || this.#disposed) return
+      released = true
+      this.#holds -= 1
+      if (this.#holds > 0) return
       this.#ending = setTimeout(() => this.dispose())
     }
   }
@@ -329,8 +337,10 @@ export class TerminalSession {
 
   /** Ends the shell and forgets the terminal. */
   dispose(): void {
+    if (this.#disposed) return
     this.#disposed = true
     this.#input.over()
+    clearTimeout(this.#ending)
     clearTimeout(this.#settling)
     live.delete(this)
     for (const off of this.#cleanup) off()

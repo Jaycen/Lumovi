@@ -18,6 +18,7 @@ import {
   Search,
   ShieldCheck,
   ShipWheel,
+  SquareTerminal,
   type LucideIcon,
   Settings,
   Network,
@@ -40,6 +41,7 @@ import { cn } from '@renderer/lib/cn'
 import { useLayout, useShort, useTouch } from '@renderer/lib/layout'
 import { useClusterName } from '@renderer/hooks/settings'
 import { useCluster } from '@renderer/state/cluster'
+import { useDock } from '../terminal/dock'
 import { useSession } from '@renderer/state/session'
 import { useUi } from '@renderer/state/ui'
 import { AdminButton } from '../access/AdminButton'
@@ -378,6 +380,7 @@ export function Header() {
       <IconButton label={keys.label('Create…', 'create')} onClick={() => setCreate(true)}>
         <Plus />
       </IconButton>
+      {api.desktop && <TerminalButton />}
       {api.forwards && <ForwardsButton api={api.forwards} />}
       <ActivityButton />
       <IconButton label={keys.label('Refresh', 'refresh')} onClick={() => void refresh()}>
@@ -387,5 +390,33 @@ export function Header() {
       <AdminButton />
       <PageMore groups={moreGroups} />
     </header>
+  )
+}
+
+/** The terminal, at the bar's right. Closing it leaves no bar below. Size stays as last set. */
+function TerminalButton() {
+  const keys = useKeys()
+  const { context, namespace } = useCluster()
+  const open = useDock((dock) => dock.open)
+  const count = useDock((dock) => dock.tabs.length)
+  const toggle = () => {
+    const dock = useDock.getState()
+    if (dock.open) dock.dismiss()
+    else dock.toggle(context, namespace ?? undefined)
+  }
+  return (
+    <IconButton
+      label={keys.label(open ? 'Hide the terminal' : 'Open a terminal', 'terminal')}
+      onClick={toggle}
+    >
+      <span className="relative">
+        <SquareTerminal />
+        {count > 0 && (
+          <span className="absolute -top-1.5 -right-2 min-w-3.5 rounded-full bg-accent px-1 text-center text-[9px] leading-[14px] font-semibold text-on-accent tabular-nums">
+            {count}
+          </span>
+        )}
+      </span>
+    </IconButton>
   )
 }

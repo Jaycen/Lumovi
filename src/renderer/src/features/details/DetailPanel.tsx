@@ -286,8 +286,8 @@ function Detail({
 }
 
 /**
- * Keeps the object open below, on the tab the panel shows (the desktop app's tabs below); kept
- * already in this window, shows it there.
+ * Keeps the object open below, on the tab the panel shows. A shell stays in this panel: it joins
+ * the terminal only through Pin terminal. Kept already, shows it there.
  */
 function KeepBelow({ target, tab }: { target: ObjectRef; tab: string }) {
   const { context } = useCluster()
