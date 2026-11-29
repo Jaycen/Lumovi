@@ -13,6 +13,7 @@ import {
 import { ContextMenu, DropdownMenu } from 'radix-ui'
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FocusEvent,
@@ -25,11 +26,12 @@ import { Button, IconButton } from '@renderer/components/Button'
 import { Kbd } from '@renderer/components/Kbd'
 import { api } from '@renderer/lib/api'
 import { cn } from '@renderer/lib/cn'
+import { useSettings } from '@renderer/hooks/settings'
 import { useCluster } from '@renderer/state/cluster'
 import { usePrefs } from '@renderer/state/prefs'
 import { menuContent, menuItem } from '../shell/menu-styles'
 import { tabName, useDock, type TerminalTab } from './dock'
-import { KeptPanel, KeptTabButton } from './Kept'
+import { KeptPanel, KeptTabButton, toggleBelowExpanded } from './Kept'
 import { pressed, useKeys } from '@renderer/lib/shortcuts'
 import { TerminalNotice, TerminalView, usePhase } from './TerminalView'
 
@@ -46,7 +48,7 @@ const inTerminal = (event: FocusEvent) =>
 /**
  * The terminal over a cluster's pages, and the objects kept open below it. Closed, nothing of the
  * terminal stays at the bottom. Full screen, it covers the page. A terminal tab is a shell on this
- * computer, or a pod or node shell placed there. A kept object stays in its own strip.
+ * computer, or a pod or node shell placed there. A kept object sits on that same bar.
  */
 export function TerminalDock({
   clusters,
@@ -57,7 +59,8 @@ export function TerminalDock({
    */
   clusters?: (pick: (context: string) => void) => ReactNode
 } = {}) {
-  const { tabs, order, active, open, present, maximized, focus } = useDock()
+  const { tabs, kept, order, active, open, present, belowOpen, belowExpanded, maximized, focus } =
+    useDock()
   // 终端里正在看的那一个。点了钉在下面的对象之后，active 会离开终端，这里仍留在原来的 tab。
   const remembered = useRef<string | null>(null)
   if (active && tabs.some((tab) => tab.session.id === active)) remembered.current = active
@@ -143,10 +146,10 @@ export function TerminalDock({
 
   /** As tall as it may be: the page it shares. */
   const tallest = () => section.current!.parentElement!.clientHeight
-  const height = maximized ? '100%' : `${Math.max(MIN_HEIGHT, stored ?? HEIGHT)}px`
   const resize = (to: number) => {
     setStored(Math.round(Math.min(tallest(), Math.max(MIN_HEIGHT, to))))
     dock.setMaximized(false)
+    useDock.setState({ belowExpanded: false })
   }
   const drag = (event: PointerEvent<HTMLDivElement>) => {
     const handle = event.currentTarget
@@ -169,16 +172,59 @@ export function TerminalDock({
   }
   // The dock's own keys, which its terminals leave to it, as Settings has them (macOS's ⌘T and
   // ⌘W come from the main process, before the menu has them).
+  // 终端和 Overview 共用这一条。顶栏关掉终端后，钉住的对象还留在栏上。
+  const visible = order.filter((id) =>
+    tabs.some((tab) => tab.session.id === id) ? present : kept.some((each) => each.id === id),
+  )
+  const shownId = (visible.includes(active ?? '') ? active : visible.at(-1)) ?? null
+  const showingTerminal = Boolean(
+    shownId && present && open && tabs.some((tab) => tab.session.id === shownId),
+  )
+  const showingKept = Boolean(
+    shownId && belowOpen && kept.some((each) => each.id === shownId),
+  )
+  const contentOpen = showingTerminal || showingKept
+  // 关掉 Keep open below：终端按自己的高度停在页面里，铺满再盖住。打开时整条栏改成 overlay。
+  const openBelow = useSettings().data?.openBelow === true
+  const overlay = openBelow && contentOpen
+  const [page, setPage] = useState(0)
+  useLayoutEffect(() => {
+    const parent = section.current?.parentElement
+    if (!parent || !overlay || !belowExpanded) return
+    const apply = () => setPage(parent.clientHeight)
+    apply()
+    const observer = new ResizeObserver(apply)
+    observer.observe(parent)
+    return () => observer.disconnect()
+  }, [overlay, belowExpanded])
+  const openHeight = openBelow
+    ? `${Math.max(MIN_HEIGHT, belowExpanded ? Math.round(page * 0.85) : (stored ?? HEIGHT))}px`
+    : maximized
+      ? '100%'
+      : `${Math.max(MIN_HEIGHT, stored ?? HEIGHT)}px`
+  const fold = () => {
+    const state = useDock.getState()
+    const onKept = state.kept.some((each) => each.id === shownId)
+    if (onKept) {
+      if (state.belowOpen) useDock.setState({ belowOpen: false })
+      else if (shownId) state.select(shownId)
+      return
+    }
+    if (state.open) state.toggleOpen()
+    else if (shownId) state.select(shownId)
+    else state.toggle(context, namespace ?? undefined)
+  }
   const shortcuts = (event: KeyboardEvent<HTMLElement>) => {
-    if (!open) return
+    if (!contentOpen) return
     const step = pressed(event, 'terminal.next') ? 1 : pressed(event, 'terminal.previous') ? -1 : 0
     if (step !== 0) {
+      if (!showingTerminal) return
       event.preventDefault()
       dock.step(step)
     } else if (pressed(event, 'terminal.close')) {
-      if (!shownTerminal) return
+      if (!shownId) return
       event.preventDefault()
-      dock.close(shownTerminal)
+      dock.close(shownId)
     } else if (pressed(event, 'terminal.new')) {
       event.preventDefault()
       add()
@@ -187,10 +233,17 @@ export function TerminalDock({
 
   return (
     <>
+    {overlay && (
+      <div
+        aria-hidden
+        onClick={fold}
+        className="absolute inset-0 z-10 animate-fade-in bg-black/30"
+      />
+    )}
     <section
       ref={section}
       aria-label="Tabs below"
-      style={open ? { height } : undefined}
+      style={contentOpen ? { height: openHeight } : undefined}
       onKeyDown={shortcuts}
       // A terminal's ⌘ keys are its own; elsewhere below, only ⌘W is (it closes the tab shown).
       onFocus={(event) => api.desktop!.setTerminalFocus(inTerminal(event) ? true : 'below')}
@@ -200,13 +253,17 @@ export function TerminalDock({
         }
       }}
       className={cn(
-        'relative flex flex-col bg-surface-2',
-        // Full screen covers this page. Folded, only the bar stays. The header puts the bar away.
-        open && maximized ? 'absolute inset-0 z-20 border-t border-line' : 'shrink-0 border-t border-line',
-        !present && 'hidden',
+        'flex flex-col bg-surface-2',
+        // 收起只留栏。Keep open below 打开时盖在页面上；关掉时终端停在页面里，铺满才盖住。
+        overlay
+          ? 'absolute inset-x-0 bottom-0 z-20 border-t border-line shadow-pop'
+          : contentOpen && maximized
+            ? 'absolute inset-0 z-20 border-t border-line'
+            : 'relative shrink-0 border-t border-line',
+        !present && kept.length === 0 && 'hidden',
       )}
     >
-      {open && (
+      {contentOpen && (
         // Taller or shorter: dragged, or with the arrow keys.
         <div
           role="separator"
@@ -224,19 +281,27 @@ export function TerminalDock({
       <header
         className={cn(
           'flex h-[39px] shrink-0 items-center gap-1 pr-2 pl-2',
-          open && 'border-b border-line',
+          contentOpen && 'border-b border-line',
         )}
       >
         <div
           role="tablist"
-          aria-label="Terminals"
+          aria-label="Tabs below"
           className="flex min-w-0 items-center gap-0.5 overflow-x-auto"
         >
           {order.map((id) => {
             const terminal = tabs.find((tab) => tab.session.id === id)
-            if (!terminal) return null
+            if (terminal) {
+              if (!present) return null
+              return (
+                <Tab key={id} tab={terminal} selected={showingTerminal && id === shownId} />
+              )
+            }
+            const object = kept.find((each) => each.id === id)
             return (
-              <Tab key={id} tab={terminal} selected={open && id === shownTerminal} />
+              object && (
+                <KeptTabButton key={id} kept={object} selected={showingKept && id === shownId} />
+              )
             )
           })}
         </div>
@@ -275,7 +340,16 @@ export function TerminalDock({
           </IconButton>
         )}
         <span className="flex-1" />
-        {open ? (
+        {contentOpen && openBelow && (
+          <IconButton
+            label={belowExpanded ? 'Restore' : 'Expand to 85%'}
+            className="size-7"
+            onClick={toggleBelowExpanded}
+          >
+            {belowExpanded ? <Minimize2 /> : <Maximize2 />}
+          </IconButton>
+        )}
+        {contentOpen && !openBelow && (showingTerminal || maximized) && (
           <IconButton
             label={maximized ? 'Restore the tabs below' : 'Maximize the tabs below'}
             className="size-7"
@@ -283,90 +357,34 @@ export function TerminalDock({
           >
             {maximized ? <Minimize2 /> : <Maximize2 />}
           </IconButton>
-        ) : (
-          <span aria-hidden className="mr-1 flex">
-            {keys.caps('terminal') && <Kbd>{keys.caps('terminal')!.join('')}</Kbd>}
-          </span>
         )}
         <IconButton
-          label={`${open ? 'Hide' : 'Show'} the tabs below`}
-          aria-expanded={open}
+          label={`${contentOpen ? 'Hide' : 'Show'} the tabs below`}
+          aria-expanded={contentOpen}
           aria-controls="terminal-panels"
           className="size-7"
-          onClick={() => dock.toggleOpen()}
+          onClick={fold}
         >
-          {open ? <ChevronDown /> : <ChevronUp />}
+          {contentOpen ? <ChevronDown /> : <ChevronUp />}
         </IconButton>
       </header>
       <div
         ref={panels}
         id="terminal-panels"
-        hidden={!open}
+        hidden={!showingTerminal}
         className="relative flex min-h-0 flex-1"
       >
         {tabs.map((tab) => (
           <Panel key={tab.session.id} tab={tab} shown={tab.session.id === shownTerminal} />
         ))}
       </div>
-    </section>
-    <KeptStrip />
-    </>
-  )
-}
-
-/** 钉在页面下面的对象。和顶部终端分开：Keep open below 只出现在这里。 */
-function KeptStrip() {
-  const kept = useDock((dock) => dock.kept)
-  const order = useDock((dock) => dock.order)
-  const active = useDock((dock) => dock.active)
-  const belowOpen = useDock((dock) => dock.belowOpen)
-  const stored = usePrefs((prefs) => prefs.terminalHeight)
-  if (!belowOpen || kept.length === 0) return null
-  const ids = order.filter((id) => kept.some((each) => each.id === id))
-  const shown = ids.includes(active ?? '') ? active : ids.at(-1)
-  return (
-    <section
-      aria-label="Kept open below"
-      style={{ height: `${Math.max(MIN_HEIGHT, stored ?? HEIGHT)}px` }}
-      onKeyDown={(event) => {
-        if (!pressed(event, 'terminal.close') || !shown) return
-        event.preventDefault()
-        useDock.getState().close(shown)
-      }}
-      onFocus={(event) => api.desktop!.setTerminalFocus(inTerminal(event) ? true : 'below')}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-          api.desktop!.setTerminalFocus(false)
-        }
-      }}
-      className="flex shrink-0 flex-col border-t border-line bg-surface-2"
-    >
-      <header className="flex h-[39px] shrink-0 items-center gap-1 border-b border-line pr-2 pl-2">
-        <div
-          role="tablist"
-          aria-label="Kept open below"
-          className="flex min-w-0 items-center gap-0.5 overflow-x-auto"
-        >
-          {ids.map((id) => {
-            const object = kept.find((each) => each.id === id)
-            return object && <KeptTabButton key={id} kept={object} selected={id === shown} />
-          })}
-        </div>
-        <span className="flex-1" />
-        <IconButton
-          label="Hide what's kept open below"
-          className="size-7"
-          onClick={() => useDock.setState({ belowOpen: false })}
-        >
-          <ChevronDown />
-        </IconButton>
-      </header>
-      <div className="relative flex min-h-0 flex-1">
+      <div id="kept-panels" hidden={!showingKept} className="relative flex min-h-0 flex-1">
         {kept.map((each) => (
-          <KeptPanel key={each.id} kept={each} shown={each.id === shown} />
+          <KeptPanel key={each.id} kept={each} shown={each.id === shownId} />
         ))}
       </div>
     </section>
+    </>
   )
 }
 

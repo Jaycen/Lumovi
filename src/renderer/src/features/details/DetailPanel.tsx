@@ -1,4 +1,4 @@
-import { ArrowLeft, Maximize2, Minimize2, PanelBottom, Plug, X } from 'lucide-react'
+import { ArrowLeft, Maximize2, Minimize2, Plug, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import type { KubeObject } from '@shared/api'
@@ -16,7 +16,7 @@ import { useResource } from '@renderer/hooks/resources'
 import { useClusterName } from '@renderer/hooks/settings'
 import { usePlugins, useServedPlugins } from '@renderer/hooks/plugins'
 import { PageTitle } from '@renderer/kit/page-title'
-import { api, type KubeApiError } from '@renderer/lib/api'
+import { type KubeApiError } from '@renderer/lib/api'
 import { cn } from '@renderer/lib/cn'
 import { useLayout } from '@renderer/lib/layout'
 import { age } from '@renderer/lib/format'
@@ -26,7 +26,6 @@ import { statusFor } from '@renderer/lib/health'
 import { formatRef, parseRef, type ObjectRef } from '@renderer/lib/routes'
 import { useShownTab } from '../links/copy'
 import { editsHere, useActionsUi } from '@renderer/state/actions'
-import { useDock } from '../terminal/dock'
 import { useCluster } from '@renderer/state/cluster'
 import { ActionBar } from '../actions/ActionSurfaces'
 import { ObjectAudit } from '../audit/ObjectAudit'
@@ -261,12 +260,6 @@ function Detail({
             </div>
           )}
         </div>
-        {api.desktop && (
-          <KeepBelow
-            target={target}
-            tab={chosen?.of === formatRef(target) ? chosen.tab : 'overview'}
-          />
-        )}
         {!over && (
           <IconButton
             label={expanded ? 'Restore panel' : 'Expand panel'}
@@ -282,30 +275,6 @@ function Detail({
       </header>
       {body}
     </>
-  )
-}
-
-/**
- * Keeps the object open below, on the tab the panel shows. A shell stays in this panel: it joins
- * the terminal only through Pin terminal. Kept already, shows it there.
- */
-function KeepBelow({ target, tab }: { target: ObjectRef; tab: string }) {
-  const { context } = useCluster()
-  const kept = useDock((dock) => Boolean(dock.keptOf(context, target)))
-  // (The palette keeps it open below on this tab too.)
-  const ref = formatRef(target)
-  useEffect(() => {
-    useDock.getState().setPanelTab({ ref, tab })
-    return () => useDock.getState().setPanelTab(undefined)
-  }, [ref, tab])
-  return (
-    <IconButton
-      label={kept ? 'Show below' : 'Keep open below'}
-      onClick={() => useDock.getState().keep(context, target, tab)}
-      className="mt-0.5"
-    >
-      <PanelBottom />
-    </IconButton>
   )
 }
 

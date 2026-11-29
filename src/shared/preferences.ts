@@ -82,7 +82,12 @@ export const TERMINAL_FONTS = [
  * What can be set: these, the theme, and (on the desktop) whether updates are checked for. A
  * command's keys are locked one by one: "shortcuts.palette".
  */
-export type PreferenceKey = keyof Preferences | 'theme' | 'autoUpdate' | `shortcuts.${string}`
+export type PreferenceKey =
+  | keyof Preferences
+  | 'theme'
+  | 'autoUpdate'
+  | 'openBelow'
+  | `shortcuts.${string}`
 
 /** Each section's settings, as its Restore puts them back. */
 export const SECTIONS: Record<
@@ -96,7 +101,7 @@ export const SECTIONS: Record<
   | 'about',
   PreferenceKey[]
 > = {
-  appearance: ['theme', 'accent', 'density', 'textSize'],
+  appearance: ['theme', 'accent', 'density', 'textSize', 'openBelow'],
   time: ['timeZone', 'clock'],
   terminal: ['terminalFont', 'terminalFontSize', 'copyOnSelect', 'shell'],
   namespaces: ['namespaces'],

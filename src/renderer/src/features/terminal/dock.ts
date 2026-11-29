@@ -78,6 +78,8 @@ interface Dock {
   present: boolean
   /** Kept objects, shown in their own strip. Not the terminal. */
   belowOpen: boolean
+  /** 下方对象放大到页面的 85%。再点一次还原。 */
+  belowExpanded: boolean
   maximized: boolean
   /** Asks the dock to focus the shown terminal (a counter: each ask is new). */
   focus: number
@@ -212,6 +214,7 @@ export const useDock = create<Dock>()((set, get) => {
     open: false,
     present: false,
     belowOpen: false,
+    belowExpanded: false,
     // 第一次打开是铺满。Restore 之后保持还原，直到再 Maximize。
     maximized: true,
     focus: 0,
@@ -443,7 +446,7 @@ export const useDock = create<Dock>()((set, get) => {
       set({ present: false, open: false })
     },
     setMaximized(maximized) {
-      set({ maximized })
+      set({ maximized, ...(maximized ? { belowExpanded: false } : {}) })
     },
     snapshot() {
       const { tabs, kept, order, active, open, maximized } = get()

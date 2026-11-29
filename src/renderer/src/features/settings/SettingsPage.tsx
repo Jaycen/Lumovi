@@ -255,6 +255,7 @@ function SectionBody({ section }: { section: Section }) {
     if (locked(key)) return false
     if (key === 'theme') return (settings?.theme ?? 'system') !== 'system'
     if (key === 'autoUpdate') return settings?.autoUpdate === false
+    if (key === 'openBelow') return settings?.openBelow === true
     if (key === 'shell' && !api.desktop) return false
     // (A command's keys the organization sets stay as they are.)
     if (key === 'shortcuts') {
@@ -476,7 +477,9 @@ function Appearance() {
   const locked = useLocked()
   const set = useSetPreferences()
   const setTheme = useSetTheme()
-  const theme = useSettings().data?.theme ?? 'system'
+  const settings = useSettings().data
+  const theme = settings?.theme ?? 'system'
+  const openBelow = settings?.openBelow === true
   const systemDark = useSystemDark()
   const dark = theme === 'dark' || (theme === 'system' && systemDark)
   const sizeAt = (TEXT_SIZES as readonly number[]).indexOf(p.textSize)
@@ -589,6 +592,25 @@ function Appearance() {
           onMore={() => void set({ textSize: TEXT_SIZES[sizeAt + 1] })}
         />
       </Setting>
+      {api.host === 'desktop' && (
+        <Setting name="Keep open below" sub="How an object opens.">
+          <label className="flex items-start gap-2.5">
+            <Switch
+              label="Keep open below"
+              checked={openBelow}
+              onCheckedChange={(on) => void set({ openBelow: on })}
+            />
+            <span>
+              <span className="block text-[13px] font-medium text-ink-1">Open under the list</span>
+              <span className="block text-xs text-ink-3">
+                {openBelow
+                  ? 'On: an object opens under the list.'
+                  : 'Off: an object opens in the side panel.'}
+              </span>
+            </span>
+          </label>
+        </Setting>
+      )}
     </>
   )
 }

@@ -348,6 +348,7 @@ export class SettingsStore implements SettingsAccess {
         // On unless turned off.
         autoUpdate: stored.autoUpdate !== false,
         matchingKubectl: stored.matchingKubectl !== false,
+        openBelow: stored.openBelow === true,
         assistants: {
           enabled: stored.assistants?.enabled === true,
           port: isPort(stored.assistants?.port) ? stored.assistants.port : DEFAULT_ASSISTANTS_PORT,

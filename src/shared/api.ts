@@ -189,6 +189,8 @@ export interface Settings {
   autoUpdate?: boolean
   /** Whether terminals get a kubectl matching each cluster's version (View → Match kubectl to Each Cluster). */
   matchingKubectl?: boolean
+  /** Whether an object opens under the list instead of in the side panel. Off: the side panel. */
+  openBelow?: boolean
   /** The desktop app's MCP server, for AI assistants. */
   assistants?: AssistantsSetting
   /** What AI assistants may do, and where (the desktop app's; a server keeps each person's). */

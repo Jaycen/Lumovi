@@ -51,7 +51,7 @@ export function useLocked(): (key: PreferenceKey) => boolean {
 /** Changes the person's own settings: shown at once, and said where it couldn't be. */
 export function useSetPreferences() {
   const queryClient = useQueryClient()
-  return async (patch: Partial<Record<keyof Preferences | 'autoUpdate', unknown>>) => {
+  return async (patch: Partial<Record<keyof Preferences | 'autoUpdate' | 'openBelow', unknown>>) => {
     const result = await api.app.setPreferences(patch)
     if (result.ok) queryClient.setQueryData(['settings'], result.data)
     else

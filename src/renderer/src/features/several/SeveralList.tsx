@@ -22,9 +22,10 @@ import { useListState } from '@renderer/features/resources/list-state'
 import { workloadColumns } from '@renderer/features/workloads/columns'
 import { useListsAcross } from '@renderer/hooks/queries'
 import { resourceFor } from '@renderer/hooks/resources'
-import { useClusterName, useProduction } from '@renderer/hooks/settings'
+import { openKept } from '@renderer/hooks/open-object'
+import { useClusterName, useProduction, useSettings } from '@renderer/hooks/settings'
 import { useUpdateParams } from '@renderer/hooks/update-params'
-import type { KubeApiError } from '@renderer/lib/api'
+import { api, type KubeApiError } from '@renderer/lib/api'
 import { cn } from '@renderer/lib/cn'
 import { pressed } from '@renderer/lib/shortcuts'
 import { hasHealth, healthName, statusOf, type Health } from '@renderer/lib/health'
@@ -322,6 +323,7 @@ export function SeveralList() {
   const namespaced = main ? (resourceFor(main)?.namespaced ?? true) : true
   const [params] = useSearchParams()
   const updateParams = useUpdateParams()
+  const openBelow = useSettings().data?.openBelow === true && api.host === 'desktop'
   const only = params.get(ONLY_PARAM)
   const noun = SEVERAL_PAGES[page].noun
   const builtin = main
@@ -473,11 +475,20 @@ export function SeveralList() {
       )
     },
   }))
-  const openOn = (context: string, kind: ResourceKind, name: string, namespace?: string) =>
+  const openOn = (context: string, kind: ResourceKind, name: string, namespace?: string) => {
+    if (openBelow) {
+      openKept(context, { kind, name, ...(namespace ? { namespace } : {}) })
+      updateParams((next) => {
+        next.delete('open')
+        next.delete(OPEN_CLUSTER_PARAM)
+      })
+      return
+    }
     updateParams((next) => {
       next.set('open', formatRef({ kind, name, namespace }))
       next.set(OPEN_CLUSTER_PARAM, context)
     })
+  }
   const ctx: CellContext = { now: Math.max(0, ...all.flat().map((r) => r.dataUpdatedAt)) }
   const withHealth = main ? hasHealth(main) : true
   const levelOf = (object: KubeObject): Health | undefined =>

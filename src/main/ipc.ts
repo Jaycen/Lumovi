@@ -227,7 +227,16 @@ export function registerIpc(deps: Dependencies): void {
       try {
         const before = settings.get().preferences?.textSize
         // Whether updates are checked for: the desktop's own setting, as Help's menu has it.
-        const { autoUpdate, ...rest } = (patch ?? {}) as { autoUpdate?: unknown }
+        const { autoUpdate, openBelow, ...rest } = (patch ?? {}) as {
+          autoUpdate?: unknown
+          openBelow?: unknown
+        }
+        if (openBelow !== undefined) {
+          if (openBelow !== null && typeof openBelow !== 'boolean') {
+            throw new Error('openBelow must be true or false.')
+          }
+          settings.update({ openBelow: openBelow === true })
+        }
         if (autoUpdate !== undefined) {
           if (autoUpdate !== null && typeof autoUpdate !== 'boolean') {
             throw new Error('autoUpdate must be true or false.')

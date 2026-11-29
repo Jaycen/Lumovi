@@ -3,6 +3,7 @@ import type { PrometheusAlert } from '@shared/api'
 import { KindIcon } from '@renderer/components/KindIcon'
 import { StatusDot, StatusPill } from '@renderer/components/Status'
 import { Tooltip } from '@renderer/components/Tooltip'
+import { useOpenObject } from '@renderer/hooks/open-object'
 import { useUpdateParams } from '@renderer/hooks/update-params'
 import {
   objectOf,
@@ -12,8 +13,6 @@ import {
   stateLine,
 } from '@renderer/lib/alerts'
 import { cn } from '@renderer/lib/cn'
-import { formatRef } from '@renderer/lib/routes'
-
 /** Its name with its severity's dot, and its summary under it, as its rule's author wrote it. */
 export function AlertLead({ alert }: { alert: PrometheusAlert }) {
   const severity = severityOf(alert)
@@ -82,6 +81,7 @@ export function StateCell({ alert, now }: { alert: PrometheusAlert; now: number 
 export function ObjectLink({ alert }: { alert: PrometheusAlert }) {
   const object = objectOf(alert)
   const updateParams = useUpdateParams()
+  const openObject = useOpenObject()
   if (!object) return <span className="text-ink-3">—</span>
   const named = object.namespace ? `${object.namespace}/${object.name}` : object.name
   return (
@@ -90,10 +90,8 @@ export function ObjectLink({ alert }: { alert: PrometheusAlert }) {
       // (Its own: the row it's in opens the alert.)
       onClick={(event) => {
         event.stopPropagation()
-        updateParams((params) => {
-          params.delete('alert')
-          params.set('open', formatRef(object))
-        })
+        updateParams((params) => params.delete('alert'))
+        openObject(object.kind, object.name, object.namespace)
       }}
       className="flex min-w-0 items-center gap-1.5 rounded text-left text-[13px] text-accent-strong hover:underline focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
     >

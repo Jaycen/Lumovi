@@ -1,29 +1,27 @@
 /**
  * An object kept open below: its tab in the bar, and the object itself at the size of the tabs
  * below. It's read in its own cluster, whichever the window shows, and keeps its own tab as it's
- * shown; its first row is its tabs, then its status, its actions and "Open in the panel".
+ * shown; its first row is its tabs, then its status and its actions.
  */
-import { AppWindow, ArrowUpRight, X } from 'lucide-react'
+import { AppWindow, Maximize2, Minimize2, X } from 'lucide-react'
 import { ContextMenu } from 'radix-ui'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { useNavigate } from 'react-router'
 import type { KubeObject } from '@shared/api'
 import { apiKindOf, kindOf, type ResourceKind } from '@shared/resources'
-import { Button, IconButton } from '@renderer/components/Button'
+import { Button } from '@renderer/components/Button'
 import { KindIcon } from '@renderer/components/KindIcon'
 import { MiddleTruncate } from '@renderer/components/MiddleTruncate'
 import { ErrorState, Loading } from '@renderer/components/States'
 import { StatusPill } from '@renderer/components/Status'
 import { Tooltip } from '@renderer/components/Tooltip'
 import { useContexts, useObject } from '@renderer/hooks/queries'
-import { useOpenObject } from '@renderer/hooks/open-object'
-import { useClusterName } from '@renderer/hooks/settings'
+import { useClusterName, useSettings } from '@renderer/hooks/settings'
 import { usePlugins } from '@renderer/hooks/plugins'
 import { api, type KubeApiError } from '@renderer/lib/api'
 import { cn } from '@renderer/lib/cn'
 import { statusFor } from '@renderer/lib/health'
-import { formatRef, kindPath, type ObjectRef } from '@renderer/lib/routes'
+import { type ObjectRef } from '@renderer/lib/routes'
 import { controllerOf } from '@renderer/lib/workloads'
 import { ClusterContext, useCluster, type ClusterState } from '@renderer/state/cluster'
 import { ActionBar } from '../actions/ActionSurfaces'
@@ -139,7 +137,7 @@ export function KeptTabButton({ kept, selected }: { kept: KeptTab; selected: boo
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
         <ContextMenu.Content className={menuContent}>
-          <OpenInPanelItem kept={kept} />
+          <ExpandBelowItem />
           <ContextMenu.Item className={menuItem} onSelect={() => dock.moveOut(kept.id)}>
             <AppWindow className="size-4 text-ink-3" />
             <span className="flex-1">Move to a new window</span>
@@ -159,44 +157,41 @@ export function KeptTabButton({ kept, selected }: { kept: KeptTab; selected: boo
   )
 }
 
-/** Opens a kept object in the detail panel: of this page where it's this cluster's, else its own. */
-function useOpenInPanel(kept: KeptTab): () => void {
-  const { context } = useCluster()
-  const openObject = useOpenObject()
-  const navigate = useNavigate()
-  const { kind, name, namespace } = kept.object
-  return () =>
-    kept.context === context
-      ? openObject(kind, name, namespace)
-      : void navigate(
-          `${kindPath(kept.context, kind)}?open=${encodeURIComponent(formatRef(kept.object))}`,
-        )
+/** 把下方对象放大到页面的 85%，或还原。 */
+export function toggleBelowExpanded(): void {
+  const belowExpanded = !useDock.getState().belowExpanded
+  useDock.setState({ belowExpanded, ...(belowExpanded ? { maximized: false } : {}) })
 }
 
-function OpenInPanelItem({ kept }: { kept: KeptTab }) {
-  const open = useOpenInPanel(kept)
+function ExpandBelowItem() {
+  const openBelow = useSettings().data?.openBelow === true
+  const expanded = useDock((dock) => dock.belowExpanded)
+  if (!openBelow) return null
   return (
-    <ContextMenu.Item className={menuItem} onSelect={open}>
-      <ArrowUpRight className="size-4 text-ink-3" />
-      <span className="flex-1">Open in the panel</span>
+    <ContextMenu.Item className={menuItem} onSelect={toggleBelowExpanded}>
+      {expanded ? (
+        <Minimize2 className="size-4 text-ink-3" />
+      ) : (
+        <Maximize2 className="size-4 text-ink-3" />
+      )}
+      <span className="flex-1">{expanded ? 'Restore' : 'Expand to 85%'}</span>
     </ContextMenu.Item>
   )
 }
 
 /**
  * A kept object, at the size of the tabs below: read in its own cluster. `alone`, in a window of
- * its own: no panel there to open it in.
+ * its own: the page bar, and its expand button, are not there.
  */
 export function KeptPanel({
   kept,
   shown,
-  alone = false,
 }: {
   kept: KeptTab
   shown: boolean
+  /** 单独窗口里没有页面底栏，放大按钮不在这里。 */
   alone?: boolean
 }) {
-  const open = useOpenInPanel(kept)
   // Waiting (its cluster signs in through a program): read once it's picked (see `dock.select`),
   // asked for here, or its cluster's opened in this window, which asks what the cluster's pages
   // would. Shown as Lumovi opens isn't asking: it says so instead, and waits.
@@ -225,7 +220,7 @@ export function KeptPanel({
         <NotReadYet kept={kept} />
       ) : (
         <ClusterContext.Provider value={scope}>
-          <KeptDetail kept={kept} onOpen={alone ? undefined : open} />
+          <KeptDetail kept={kept} />
         </ClusterContext.Provider>
       )}
     </div>
@@ -274,7 +269,7 @@ const clock = (at: number) =>
     withTime({ hour: '2-digit', minute: '2-digit', hour12: false }),
   )
 
-function KeptDetail({ kept, onOpen }: { kept: KeptTab; onOpen?: () => void }) {
+function KeptDetail({ kept }: { kept: KeptTab }) {
   const { kind, name, namespace } = kept.object
   const object = useObject(kind, name, namespace)
   const clusterName = useClusterName()
@@ -319,7 +314,7 @@ function KeptDetail({ kept, onOpen }: { kept: KeptTab; onOpen?: () => void }) {
           object={object.data}
           chosen={kept.tab}
           onChoose={(tab) => useDock.getState().setKeptTab(kept.id, tab)}
-          aside={<Aside object={object.data} onOpen={onOpen} />}
+          aside={<Aside object={object.data} />}
         />
       </div>
       {deletedAt !== undefined && <Deleted kept={kept} object={object.data} at={deletedAt} />}
@@ -405,8 +400,8 @@ function useStillThereOwner(object: KubeObject): ObjectRef | undefined {
     : undefined
 }
 
-/** The row's end: the object's status, what can be done to it, and the way to the panel. */
-function Aside({ object, onOpen }: { object: KubeObject; onOpen?: () => void }) {
+/** The row's end: the object's status and what can be done to it. */
+function Aside({ object }: { object: KubeObject }) {
   const status = statusFor(kindOf(object), object)
   return (
     <>
@@ -416,11 +411,6 @@ function Aside({ object, onOpen }: { object: KubeObject; onOpen?: () => void }) 
         </div>
       )}
       {actionsFor(object).length > 0 && <ActionBar object={object} />}
-      {onOpen && (
-        <IconButton label="Open in the panel" className="size-7" onClick={onOpen}>
-          <ArrowUpRight />
-        </IconButton>
-      )}
     </>
   )
 }

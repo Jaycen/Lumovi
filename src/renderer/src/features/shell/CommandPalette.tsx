@@ -21,7 +21,6 @@ import {
   LogOut,
   Monitor,
   Moon,
-  PanelBottom,
   Pin,
   PinOff,
   Scale,
@@ -1082,9 +1081,7 @@ function ObjectActionItems({
   }
   const called = `${apiKindOf(kind)} ${spelled(pin.name)}`
   const on = pinned(pin)
-  const { context } = useCluster()
-  const kept = useDock((dock) => Boolean(dock.keptOf(context, pin)))
-  // (Nothing to do to it and nothing to pin: no Actions of its own. Its panel keeps it below.)
+  // (Nothing to do to it and nothing to pin: no Actions of its own.)
   if (available.length === 0 && !pinnable(kind)) {
     return first || after ? (
       <Command.Group heading="Actions">
@@ -1116,19 +1113,6 @@ function ObjectActionItems({
           onSelect={run(() => toggle(pin, called))}
         >
           {on ? 'Unpin' : 'Pin'} {called}
-        </Item>
-      )}
-      {api.desktop && (
-        <Item
-          icon={<PanelBottom />}
-          value={`Keep open below ${object.metadata.name} tabs below`}
-          onSelect={run(() => {
-            const { panelTab, keep } = useDock.getState()
-            const tab = panelTab?.ref === formatRef(pin) ? panelTab.tab : 'overview'
-            keep(context, pin, tab)
-          })}
-        >
-          {kept ? 'Show below' : 'Keep open below'}
         </Item>
       )}
       {after}
